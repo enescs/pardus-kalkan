@@ -1,0 +1,120 @@
+"""Servis ile arayüz arasındaki D-Bus arabirimi ve polkit yetki denetimi.
+
+Servis root olarak çalışır, arayüz ise kullanıcı oturumunda. İkisi sistem
+D-Bus'ı (system bus) üzerinden konuşur:
+
+    Yöntemler (arayüz -> servis):
+        Status()                  -> durum bilgisi (JSON metni)
+        Incidents()               -> olay geçmişi (JSON metni)
+        Decide(olay_no, karar)    -> 'sonlandir' ya da 'izin'          [polkit]
+        TakeSnapshot()            -> hemen yedek al                     [polkit]
+    Sinyal (servis -> arayüz):
+        ThreatDetected(olay_json) -> bir süreç donduruldu, kullanıcıya sor
+        IncidentDecided(olay_json)-> olaya karar verildi (pencere varsa kapansın;
+                                     karar ör. kalkan-ctl ile verilmiş olabilir)
+
+POLKIT: Bir süreci öldürmek ya da dosyaları geri yüklemek root yetkisi isteyen
+işlerdir. Bu yöntemler çağrıldığında polkit'e "bu çağıranın
+tr.org.pardus.kalkan.manage işlemine izni var mı?" diye sorarız. Kuralı
+data/tr.org.pardus.kalkan.policy dosyası belirler: bilgisayarın başında oturan
+(aktif oturumdaki) kullanıcı parola girmeden karar verebilir; uzaktan bağlanan
+biri veremez. root her zaman yetkilidir.
+"""
+
+import json
+import threading
+
+from gi.repository import Gio, GLib
+
+BUS_NAME = "tr.org.pardus.Kalkan"
+OBJECT_PATH = "/tr/org/pardus/Kalkan"
+INTERFACE = "tr.org.pardus.Kalkan1"
+POLKIT_ACTION = "tr.org.pardus.kalkan.manage"
+NEEDS_AUTH = {"Decide", "TakeSnapshot"}
+
+INTROSPECTION = f"""
+<node>
+  <interface name="{INTERFACE}">
+    <method name="Status"><arg type="s" direction="out"/></method>
+    <method name="Incidents"><arg type="s" direction="out"/></method>
+    <method name="Decide">
+      <arg name="incident_id" type="s" direction="in"/>
+      <arg name="action" type="s" direction="in"/>
+      <arg type="s" direction="out"/>
+    </method>
+    <method name="TakeSnapshot"><arg type="s" direction="out"/></method>
+    <signal name="ThreatDetected"><arg name="incident_json" type="s"/></signal>
+    <signal name="IncidentDecided"><arg name="incident_json" type="s"/></signal>
+  </interface>
+</node>
+"""
+
+
+class DBusService:
+    def __init__(self, handlers):
+        """handlers: yöntem adı -> Python fonksiyonu (sözlük döndürür)."""
+        self.handlers = handlers
+        self.connection = None
+        Gio.bus_own_name(Gio.BusType.SYSTEM, BUS_NAME, Gio.BusNameOwnerFlags.NONE,
+                         self._on_bus_acquired, None, self._on_name_lost)
+
+    def _on_bus_acquired(self, connection, _name):
+        self.connection = connection
+        info = Gio.DBusNodeInfo.new_for_xml(INTROSPECTION).interfaces[0]
+        connection.register_object(OBJECT_PATH, info, self._on_call, None, None)
+
+    def _on_name_lost(self, _connection, _name):
+        raise SystemExit("D-Bus adı alınamadı (servis zaten çalışıyor olabilir)")
+
+    def _on_call(self, _conn, sender, _path, _iface, method, parameters, invocation):
+        if method in NEEDS_AUTH and not self._authorized(sender):
+            invocation.return_dbus_error("tr.org.pardus.Kalkan.Error.NotAuthorized",
+                                         "Bu işlem için yetkiniz yok (polkit)")
+            return
+        # Yöntemi ayrı bir iş parçacığında çalıştır: uzun süren bir yedekleme
+        # (TakeSnapshot) ana döngüyü kilitleyip diğer çağrıları bekletmesin.
+        threading.Thread(target=self._run, args=(method, parameters.unpack(), invocation),
+                         daemon=True).start()
+
+    def _run(self, method, args, invocation):
+        try:
+            result = self.handlers[method](*args)
+        except Exception as error:  # hata servisi çökertmesin, çağırana dönsün
+            invocation.return_dbus_error("tr.org.pardus.Kalkan.Error.Failed", str(error))
+            return
+        invocation.return_value(GLib.Variant("(s)", (json.dumps(result, ensure_ascii=False),)))
+
+    def _authorized(self, sender):
+        """polkit'e sorar: çağıran bu işlemi yapabilir mi?"""
+        subject = ("system-bus-name", {"name": GLib.Variant("s", sender)})
+        reply = self.connection.call_sync(
+            "org.freedesktop.PolicyKit1", "/org/freedesktop/PolicyKit1/Authority",
+            "org.freedesktop.PolicyKit1.Authority", "CheckAuthorization",
+            GLib.Variant("((sa{sv})sa{ss}us)", (subject, POLKIT_ACTION, {}, 0, "")),
+            GLib.VariantType("((bba{ss}))"), Gio.DBusCallFlags.NONE, 5000, None)
+        is_authorized, _is_challenge, _details = reply.unpack()[0]
+        return is_authorized
+
+    def emit_threat(self, incident):
+        """Arayüze 'bir süreç donduruldu' sinyalini yayınlar."""
+        self._emit("ThreatDetected", incident)
+
+    def emit_decided(self, incident):
+        """Arayüze 'bu olaya karar verildi' sinyalini yayınlar."""
+        self._emit("IncidentDecided", incident)
+
+    def _emit(self, name, incident):
+        if self.connection:
+            self.connection.emit_signal(None, OBJECT_PATH, INTERFACE, name,
+                                        GLib.Variant("(s)", (json.dumps(incident, ensure_ascii=False),)))
+
+
+def call(method, *args):
+    """İstemci tarafı (arayüz ve kalkan-ctl): servisteki bir yöntemi çağırır."""
+    bus = Gio.bus_get_sync(Gio.BusType.SYSTEM, None)
+    signature = "(" + "s" * len(args) + ")"
+    timeout_ms = 600000 if method == "TakeSnapshot" else 60000  # büyük yedek uzun sürebilir
+    reply = bus.call_sync(BUS_NAME, OBJECT_PATH, INTERFACE, method,
+                          GLib.Variant(signature, args) if args else None,
+                          GLib.VariantType("(s)"), Gio.DBusCallFlags.NONE, timeout_ms, None)
+    return json.loads(reply.unpack()[0])

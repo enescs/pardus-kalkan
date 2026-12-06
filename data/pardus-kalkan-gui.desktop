@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=Pardus Kalkan
+Comment=Fidye yazılımı koruması - panel simgesi
+Exec=pardus-kalkan-gui
+Icon=pardus-kalkan-ok
+Terminal=false
+Categories=System;Security;
+X-GNOME-Autostart-enabled=true

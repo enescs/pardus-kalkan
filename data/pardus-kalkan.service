@@ -1,0 +1,15 @@
+[Unit]
+Description=Pardus Kalkan - davranis tabanli fidye yazilimi korumasi
+After=dbus.service local-fs.target
+Requires=dbus.service
+
+[Service]
+Type=simple
+ExecStart=/usr/bin/pardus-kalkan-daemon
+Restart=on-failure
+RestartSec=3
+# eBPF programinin derlenmesi ilk acilista birkac saniye surebilir
+TimeoutStartSec=120
+
+[Install]
+WantedBy=multi-user.target

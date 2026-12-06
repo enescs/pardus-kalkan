@@ -1,0 +1,334 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+<meta charset="utf-8">
+<title>Pardus Kalkan - Teknik Rapor</title>
+<style>
+  @page { size: A4; margin: 18mm 18mm 20mm 18mm; }
+  body { font-family: "Segoe UI", "Noto Sans", Arial, sans-serif; font-size: 10.5pt; line-height: 1.45; color: #1d1d1f; }
+  h1 { font-size: 22pt; margin: 0 0 4pt; }
+  h2 { font-size: 14pt; margin: 18pt 0 6pt; border-bottom: 1px solid #ccc; padding-bottom: 3pt; break-after: avoid; }
+  h3 { font-size: 11.5pt; margin: 12pt 0 4pt; break-after: avoid; }
+  p { margin: 4pt 0 6pt; }
+  .meta { color: #555; margin-bottom: 14pt; }
+  table { border-collapse: collapse; width: 100%; margin: 6pt 0 10pt; font-size: 9.5pt; break-inside: avoid; }
+  th, td { border: 1px solid #ccc; padding: 4pt 6pt; text-align: left; vertical-align: top; }
+  th { background: #f2f2f2; }
+  code { font-family: Consolas, "DejaVu Sans Mono", monospace; font-size: 9pt; background: #f4f4f4; padding: 0 2pt; }
+  pre { font-family: Consolas, "DejaVu Sans Mono", monospace; font-size: 8.5pt; background: #f6f6f6; padding: 6pt; border: 1px solid #e2e2e2; white-space: pre-wrap; break-inside: avoid; }
+  .todo { background: #fff3c4; padding: 0 3pt; }
+  figure { margin: 8pt 0 12pt; break-inside: avoid; }
+  figcaption { font-size: 9pt; color: #555; margin-top: 3pt; }
+  ul, ol { margin: 3pt 0 6pt; padding-left: 18pt; }
+  li { margin: 1.5pt 0; }
+</style>
+</head>
+<body>
+
+<h1>Pardus Kalkan: Davranış Tabanlı Fidye Yazılımı Koruması</h1>
+<div class="meta">BİL461 İşletim Sistemleri · Aşama 2 Teknik Raporu · 7 Aralık 2026</div>
+
+<!-- ===================================================================== -->
+<h2>1. Proje başlığı ve grup üyeleri</h2>
+<table>
+  <tr><th>Ad Soyad</th><th>Öğrenci no</th><th>Ana sorumluluk</th></tr>
+  <tr><td>Yiğit Eren Yılmaz</td><td>231101069</td><td>Çekirdek tarafı: eBPF izleyici, tespit kuralları, süreç dondurma ve sonlandırma</td></tr>
+  <tr><td>Enes Kerem Göksu</td><td>241101008</td><td>Kullanıcı tarafı: yedekleme ve geri yükleme, GTK arayüzü, .deb paketi, sahte fidye yazılımı test aracı</td></tr>
+</table>
+<p>Kaynak kod: <code>source_code/</code> klasörü. Kurulum ve çalıştırma: <code>README.md</code>. Demo videosu: <code>VIDEO_LINK.txt</code>.</p>
+
+<!-- ===================================================================== -->
+<h2>2. Problem ve amaç</h2>
+<p>Pardus masaüstünde, kullanıcı haklarıyla çalışan bir fidye yazılımını dosyaları şifrelerken fark edip durduracak bir araç yoktur. Kullanıcının kendi dosyalarını şifrelemek için root yetkisi gerekmez: bir e-posta ekindeki betik, <code>~/Belgeler</code> altındaki her dosyayı okuyup üzerine yazabilir. Klasik Linux güvenlik modeli sistemi korur, kullanıcının verisini korumaz. İmza tabanlı antivirüsler (ClamAV ve türevleri) yeni ya da o an yazılmış basit bir şifreleme betiğini tanımaz, çünkü davranışa bakmaz.</p>
+<p><b>Hedef kullanıcılar:</b> Pardus'u yaygın kullanan kamu kurumu ve belediye çalışanları, okullardaki öğretmenler ve bireysel Pardus kullanıcıları.</p>
+<p><b>Amaç:</b> Fidye yazılımını <i>davranışından</i> (kısa sürede çok sayıda mevcut dosyayı rastgele görünen veriyle değiştirmesi) tanıyan, süreci öldürmeden önce dondurup kullanıcıya Türkçe soran ve kullanıcı "sonlandır" derse yalnızca o sürecin bozduğu dosyaları yedekten geri getiren, Pardus'a paket olarak kurulabilen bir araç geliştirmek.</p>
+
+<!-- ===================================================================== -->
+<h2>3. Projenin kapsamı ve katkısı</h2>
+<h3>Geliştirilen temel işlevler</h3>
+<ol>
+  <li><b>Birleşik tespit puanı:</b> Yazılan verinin Shannon entropisi, mevcut dosyaların üzerine yazılması, silinmesi ve uzantısının değiştirilmesi, süreç ağacı başına 5 saniyelik kayan pencerede tek bir puanda birleştirilir.</li>
+  <li><b>Tuzak dosyalar:</b> Korunan klasörlere gizli tuzak dosyalar otomatik yerleştirilir. Bunlara dokunan süreç puandan bağımsız olarak hemen dondurulur.</li>
+  <li><b>Dondur, sor, karar ver:</b> Şüpheli süreç ağacı SIGSTOP ile dondurulur; kullanıcı Türkçe pencereden sonlandırmayı ya da izin vermeyi seçer. İzin verilen program beyaz listeye eklenir.</li>
+  <li><b>Hedefli geri yükleme:</b> Her sürecin dokunduğu dosyalar kaydedilir; sonlandırılan sürecin bozduğu dosyalar saldırıdan önceki yedekten geri getirilir, oluşturduğu şifreli dosyalar karantinaya alınır, diğer dosyalara dokunulmaz.</li>
+  <li><b>Pardus entegrasyonu:</b> systemd servisi, D-Bus arabirimi, polkit yetkilendirmesi, panel simgesi ve kurulabilir <code>.deb</code> paketi.</li>
+</ol>
+<h3>Mevcut çözümlerden farkı</h3>
+<table>
+  <tr><th>Proje</th><th>Ne yapar</th><th>Eksik kalan (bizim eklediğimiz)</th></tr>
+  <tr><td>Talus (MIT; durdurma kısmı ticari)</td><td>eBPF ile süreç başına dosya açma hızını izleyip alarm üretir</td><td>Açık kaynak sürümde süreci durdurma, geri yükleme ve tuzak dosya yok; Pardus paketi yok</td></tr>
+  <tr><td>ebpfangel (MIT)</td><td>eBPF ve makine öğrenmesiyle tespit, araştırma prototipi</td><td>Masaüstü arayüzü ve kurtarma yok</td></tr>
+  <tr><td>Linux SecureGuard</td><td>Pardus için Türkçe imza tabanlı antivirüs</td><td>Davranış izlemiyor</td></tr>
+  <tr><td>ClamAV (GPL-2.0)</td><td>İmza tabanlı tarama</td><td>Davranış izlemiyor</td></tr>
+</table>
+<p>Bu projelerin hiçbirinin kodu kullanılmamıştır; yalnızca yaklaşımları incelenmiştir. eBPF ve BCC yalnızca altyapı olarak kullanılır. Durdurma, kullanıcıya sorma, hedefli geri yükleme ve tuzak dosya işlevleri grubumuzun geliştirdiği kısımlardır.</p>
+
+<!-- ===================================================================== -->
+<h2>4. Teknik yaklaşım</h2>
+<table>
+  <tr><th>Konu</th><th>Seçim</th><th>Neden</th></tr>
+  <tr><td>Hedef sistem</td><td>Pardus 25.2 XFCE (Debian 13, çekirdek 6.12), amd64</td><td>Güncel Pardus sürümü</td></tr>
+  <tr><td>Çekirdek tarafı</td><td>eBPF (kısıtlı C), sistem çağrısı izleme noktaları (tracepoints)</td><td>Çekirdek modülü yazmadan, güvenli biçimde (doğrulayıcı denetimli) çekirdek olaylarını görmek</td></tr>
+  <tr><td>eBPF yükleyici</td><td>BCC (<code>python3-bpfcc</code>, Apache-2.0)</td><td>C kodunu çalışma anında derler, Python'dan yükler; halka tamponu kullanıcı alanına bağlar</td></tr>
+  <tr><td>Servis, araçlar</td><td>Python 3 (standart kütüphane + PyGObject)</td><td>Okunabilir, Pardus'ta hazır; tespit mantığı Linux'tan bağımsız test edilebilir</td></tr>
+  <tr><td>Arayüz</td><td>GTK 3 (PyGObject, LGPL), libnotify, Ayatana AppIndicator</td><td>Xfce ile uyumlu, Pardus depolarında</td></tr>
+  <tr><td>Servis–arayüz iletişimi</td><td>Sistem D-Bus'ı (GDBus) + polkit</td><td>Root servis ile kullanıcı arayüzünü ayırmanın Linux masaüstündeki standart yolu</td></tr>
+  <tr><td>Ayarlar</td><td>TOML (<code>/etc/pardus-kalkan/config.toml</code>)</td><td>Python 3.11+ standart kütüphanesinde okuyucu var</td></tr>
+  <tr><td>Paketleme</td><td><code>dpkg-deb</code> ile oluşturulan <code>.deb</code>, systemd birimi</td><td>Ek derleme aracı gerektirmez; paket yapısı açıkça görülür</td></tr>
+  <tr><td>Test</td><td>pytest (mantık testleri), bash betikleri (Pardus VM'de ölçüm), VirtualBox</td><td>Linux gerektirmeyen parçalar her yerde, gerisi gerçek Pardus'ta sınanır</td></tr>
+</table>
+
+<h3>İşletim sistemleri dersiyle ilişkisi</h3>
+<ul>
+  <li><b>Sistem çağrıları, çekirdek/kullanıcı alanı:</b> <code>openat</code>, <code>write</code>, <code>close</code>, <code>rename(at)(2)</code>, <code>unlink(at)</code> çağrıları çekirdekte izlenir; olaylar halka tamponla kullanıcı alanına taşınır. eBPF doğrulayıcısının kısıtları (512 baytlık yığın, sınırlı bellek erişimi) tasarımı doğrudan etkiledi.</li>
+  <li><b>Süreç yönetimi ve sinyaller:</b> SIGSTOP ile durdurulmuş (T) durum, SIGCONT, SIGKILL; süreç grupları (PGID), oturumlar (SID) ve süreç ağacının birlikte dondurulması.</li>
+  <li><b>Dosya sistemleri:</b> dosya tanımlayıcıları ve <code>/proc/PID/fd</code>, göreli yollar ve <code>AT_FDCWD</code>, rename/unlink anlamları, sabit bağlantılar (hard link), inode ve bağlantı sayacı.</li>
+  <li><b>Koruma ve yetki ayrımı:</b> Root servis ile kullanıcı arayüzünün ayrılması, yedeklerin dosya izinleriyle (0700, root) korunması, polkit.</li>
+  <li><b>Süreçler arası iletişim:</b> Çekirdekten kullanıcı alanına halka tampon; servis ile arayüz arasında D-Bus yöntemleri ve sinyalleri.</li>
+</ul>
+
+<!-- ===================================================================== -->
+<h2>5. Sistem mimarisi</h2>
+<figure>
+<svg viewBox="0 0 720 330" xmlns="http://www.w3.org/2000/svg" font-family="Segoe UI, Noto Sans, Arial" font-size="12">
+  <defs><marker id="a" markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto"><path d="M0,0 L8,4 L0,8 z" fill="#555"/></marker></defs>
+  <rect x="10" y="10" width="700" height="90" rx="8" fill="#f1f1f1" stroke="#bbb"/>
+  <text x="700" y="28" text-anchor="end" fill="#555">Kullanıcı oturumu (normal yetki)</text>
+  <rect x="30" y="38" width="200" height="48" rx="6" fill="#fbe3e3" stroke="#c94a4a"/>
+  <text x="130" y="58" text-anchor="middle" font-weight="bold">Fidye yazılımı</text>
+  <text x="130" y="75" text-anchor="middle" fill="#555">şüpheli süreç ağacı</text>
+  <rect x="300" y="38" width="200" height="48" rx="6" fill="#fff" stroke="#999"/>
+  <text x="400" y="58" text-anchor="middle" font-weight="bold">Kalkan arayüzü</text>
+  <text x="400" y="75" text-anchor="middle" fill="#555">GTK uyarı penceresi, panel simgesi</text>
+
+  <rect x="10" y="115" width="700" height="95" rx="8" fill="#f1f1f1" stroke="#bbb"/>
+  <text x="700" y="133" text-anchor="end" fill="#555">Kullanıcı alanı (root)</text>
+  <rect x="300" y="145" width="200" height="52" rx="6" fill="#e3eefb" stroke="#3b78c4"/>
+  <text x="400" y="166" text-anchor="middle" font-weight="bold">Karar servisi</text>
+  <text x="400" y="183" text-anchor="middle" fill="#555">engine.py: puanla, dondur, karar</text>
+  <rect x="572" y="145" width="128" height="52" rx="6" fill="#fff" stroke="#999"/>
+  <text x="636" y="166" text-anchor="middle" font-weight="bold">Yedekleme</text>
+  <text x="636" y="183" text-anchor="middle" fill="#555">backup.py</text>
+
+  <rect x="10" y="225" width="700" height="95" rx="8" fill="#f1f1f1" stroke="#bbb"/>
+  <text x="700" y="243" text-anchor="end" fill="#555">Çekirdek alanı</text>
+  <rect x="30" y="255" width="230" height="52" rx="6" fill="#fff" stroke="#999"/>
+  <text x="145" y="276" text-anchor="middle" font-weight="bold">eBPF izleyici (monitor.c)</text>
+  <text x="145" y="293" text-anchor="middle" fill="#555">openat, write, close, rename, unlink</text>
+
+  <line x1="100" y1="86" x2="100" y2="253" stroke="#555" marker-end="url(#a)"/>
+  <text x="94" y="175" text-anchor="end" fill="#555">sistem</text>
+  <text x="94" y="189" text-anchor="end" fill="#555">çağrıları</text>
+  <path d="M260,281 L400,281 L400,199" fill="none" stroke="#555" marker-end="url(#a)"/>
+  <text x="275" y="274" fill="#555">olaylar (halka tampon)</text>
+  <path d="M300,171 L170,171 L170,88" fill="none" stroke="#c94a4a" marker-end="url(#a)"/>
+  <text x="178" y="148" fill="#c94a4a" font-size="11">SIGSTOP /</text>
+  <text x="178" y="162" fill="#c94a4a" font-size="11">SIGKILL / SIGCONT</text>
+  <line x1="400" y1="143" x2="400" y2="88" stroke="#555" marker-end="url(#a)"/>
+  <line x1="410" y1="88" x2="410" y2="143" stroke="#555" marker-end="url(#a)"/>
+  <text x="418" y="139" fill="#555" font-size="11">D-Bus (polkit)</text>
+  <line x1="500" y1="171" x2="570" y2="171" stroke="#555" marker-end="url(#a)"/>
+  <text x="505" y="164" fill="#555" font-size="11">geri yükle</text>
+</svg>
+<figcaption>Şekil 1. Pardus Kalkan mimarisi: üç yetki katmanı. Fidye yazılımı kullanıcı haklarıyla çalışır; onu izleyen ve durduran servis ile yedekler root yetkisindedir, bu yüzden fidye yazılımı bunlara dokunamaz.</figcaption>
+</figure>
+
+<h3>Bileşenler ve dosyaları</h3>
+<table>
+  <tr><th>Bileşen</th><th>Dosya</th><th>Görevi</th></tr>
+  <tr><td>eBPF izleyici</td><td><code>kalkan/bpf/monitor.c</code></td><td>İzleme noktalarına bağlanır; yazmak için açılan dosyaları, bu dosyalara yazılan verinin ilk 256 baytını, yeniden adlandırma ve silmeleri halka tampona yazar. UID &lt; 1000 olan süreçleri çekirdekte eler.</td></tr>
+  <tr><td>Olay çözücü</td><td><code>kalkan/monitor.py</code></td><td>BCC ile programı yükler; göreli yolları <code>/proc/PID/cwd</code> ile, <code>write</code> olaylarındaki dosya tanımlayıcısını daha önceki <code>openat</code> olayıyla tam yola çevirir.</td></tr>
+  <tr><td>Puanlama</td><td><code>kalkan/scoring.py</code></td><td>Entropi, puan kuralları, 5 saniyelik kayan pencere</td></tr>
+  <tr><td>Tuzaklar</td><td><code>kalkan/decoys.py</code></td><td>Gizli tuzak dosyaları yerleştirir ve tanır</td></tr>
+  <tr><td>Müdahale</td><td><code>kalkan/responder.py</code></td><td>Kök süreci ve ağacı <code>/proc</code>'tan bulur; sinyal gönderir</td></tr>
+  <tr><td>Yedekleme</td><td><code>kalkan/backup.py</code></td><td>Sabit bağlantılı artımlı anlık görüntüler; hedefli geri yükleme ve karantina</td></tr>
+  <tr><td>Karar motoru</td><td><code>kalkan/engine.py</code></td><td>Olay → puan → dondur → kullanıcı kararı akışı; olay raporları</td></tr>
+  <tr><td>Servis</td><td><code>kalkan/daemon.py</code>, <code>kalkan/dbus_api.py</code></td><td>GLib olay döngüsü, D-Bus arabirimi, polkit denetimi, periyodik yedek</td></tr>
+  <tr><td>Arayüz</td><td><code>gui/kalkan_gui.py</code>, <code>kalkan/cli.py</code></td><td>Panel simgesi, uyarı penceresi, olay geçmişi; komut satırı aracı <code>kalkan-ctl</code></td></tr>
+  <tr><td>Test araçları</td><td><code>tools/</code>, <code>tests/</code></td><td>Sahte fidye yazılımı (4 tür), örnek belge üretici, pytest testleri, VM ölçüm betikleri</td></tr>
+</table>
+<p><b>Çalışma akışı:</b> sistem çağrısı → eBPF olayı → karar servisinde puan → eşik aşıldı ya da tuzağa dokunuldu → süreç ağacına SIGSTOP → D-Bus <code>ThreatDetected</code> sinyali → Türkçe uyarı penceresi → kullanıcının kararı (<code>Decide</code>, polkit denetimli) → SIGKILL + geri yükleme ya da SIGCONT + beyaz liste.</p>
+
+<!-- ===================================================================== -->
+<h2>6. Gerçekleştirim</h2>
+
+<h3>6.1 Çekirdekte olay toplama</h3>
+<p><code>write</code> çağrısı dosya adını değil yalnızca dosya tanımlayıcısını (fd) bilir. Bu yüzden <code>openat</code> girişinde yol işaretçisini bir eBPF hash tablosunda saklar, çıkışta dönen fd ile birlikte olay olarak göndeririz ve <code>(pid, fd)</code> çiftini <code>write_fds</code> tablosuna ekleriz. <code>write</code> yalnızca bu tablodaki tanımlayıcılar için ve her tanımlayıcıda yalnızca ilk 4 yazma için olay üretir (tablodaki değer kalan hak sayısıdır); <code>close</code> kaydı siler. Puanlama her (sinyal, dosya) çiftini bir kez saydığı ve entropiye yalnızca ilk 256 bayta baktığı için sonraki yazmalar bilgi taşımaz; büyük bir dosyayı 4 KB'lık parçalarla yazan bir program böylece binlerce yerine en çok 4 olay üretir. Böylece salt okuma ve terminal/soket yazmaları çekirdekte elenir. Olay yapısı (~830 bayt) 512 baytlık eBPF yığınına sığmadığı için doğrudan halka tamponda ayrılır (<code>ringbuf_reserve</code>). Kopyalanan bayt sayısı doğrulayıcının kabul etmesi için 256 ile sınırlanır.</p>
+
+<h3>6.2 Puanlama</h3>
+<p>İlk tasarımda "yazılan farklı dosya sayısı" doğrudan puana giriyordu. Bunun <code>cp</code>, <code>git clone</code> ve arşiv açma gibi çok sayıda yeni dosya üreten meşru işlerde yanlış alarm üreteceğini fark ettik. Fidye yazılımını ayırt eden şey <i>mevcut</i> dosyaları bozmasıdır. Bu yüzden puanların hepsi son yedekte bulunan dosyalar üzerindeki işlemlere verilir; yeni dosya oluşturmak, içeriği ne kadar rastgele olursa olsun puan getirmez. Mevcut dosyaya <i>düz</i> veri yazmak da (belge kaydetmek gibi) puan getirmez; ilk sürümde 5 puandı, Pardus'taki testte örnek belge üreticisinin aynı adlı dosyaları yeniden oluştururken dondurulduğunu görünce kaldırıldı.</p>
+<p>Eşik 100 ile sahte fidye yazılımının türlerinin kaçıncı dosyada durması beklenir: (a) yerinde şifreleme 20 puan/dosya → 5. dosya; (b) kopyala-sil 15 puan/dosya → 7. dosya; (c) şifrele + uzantı 40 puan/dosya → 3. dosya; (d) yavaş tür 5 saniyede en çok 3 dosya = 60 puan → eşiğe ulaşmaz, tuzak yakalar.</p>
+<table>
+  <tr><th>Sinyal</th><th>Puan</th></tr>
+  <tr><td>Mevcut bir dosyaya rastgele görünen veri yazma (ilk 256 baytın entropisi ≥ 6,0 bit/bayt)</td><td>20</td></tr>
+  <tr><td>Mevcut bir dosyayı silme</td><td>15</td></tr>
+  <tr><td>Mevcut bir dosyanın uzantısını değiştirme</td><td>20</td></tr>
+  <tr><td>Tuzak dosyaya dokunma</td><td>anında dondurma</td></tr>
+</table>
+<p>Her (sinyal, dosya) çifti pencerede bir kez sayılır: aynı dosyaya 100 kez yazmak bir kez sayılır. Eşik 100'dür. Entropi eşiği 6,0 seçildi, çünkü 256 baytlık bir örnekte tamamen rastgele veri bile en fazla ~7,2 bit/bayt verir (256 farklı değer için 256 örnek), düz metin ise 4–5 bit/bayt civarındadır.</p>
+
+<h3>6.3 Süreç ağacı ve dondurma</h3>
+<p>Puan tek bir süreç için değil, bir <i>kök süreç</i> ve onun alt süreçleri için toplanır; böylece işi alt süreçlere bölen bir fidye yazılımı eşiğin altında kalamaz. Terminalden başlatılan her iş kendi süreç grubunu oluşturur (PGID); grubun lideri kök kabul edilir. Süreç grubu oturumla aynıysa (PGID = SID; ör. masaüstünden başlatılmış program), grubu dondurmak masaüstünü de dondurabileceğinden kök sürecin kendisidir. Dondururken yeni alt süreç doğabileceği için ağaç üç tur taranır. PID 1, servisin kendisi ve UID &lt; 1000 olan süreçlere asla sinyal gönderilmez.</p>
+
+<h3>6.4 Yedekleme ve hedefli geri yükleme</h3>
+<p>Her anlık görüntü <code>/var/lib/pardus-kalkan/yedekler/&lt;zaman&gt;/</code> altında korunan klasörlerin tam kopyası gibi görünür. Önceki görüntüden beri boyutu ve değişiklik zamanı değişmeyen dosyalar kopyalanmaz; önceki kopyaya sabit bağlantı (<code>os.link</code>) oluşturulur, böylece aynı inode'u paylaşıp ek yer kaplamazlar. Önemli bir tasarım kararı: yedek <b>asla canlı dosyaya</b> bağlanmaz. Bağlansaydı, dosyayı yerinde şifreleyen fidye yazılımı aynı inode üzerinden yedeği de şifrelerdi. Sabit bağlantılar yalnızca yedekler arasındadır.</p>
+<p>Geri yüklemede, saldırı sırasında alınmış (bozuk dosyalar içerebilecek) bir yedeği kullanmamak için, sürecin ilk olayından <i>önce</i> alınmış en yeni görüntü seçilir. Bekleyen bir uyarı varken periyodik yedek alınmaz. Süreç tarafından oluşturulan ve yedekte olmayan dosyalar (ör. <code>*.kilitli</code>) silinmez, karantina klasörüne taşınır.</p>
+
+<h3>6.5 Yetki ayrımı</h3>
+<p>Servis root olarak çalışır; arayüz normal kullanıcıdır. Arayüz servise sistem D-Bus'ı üzerinden bağlanır. D-Bus kuralı <code>tr.org.pardus.Kalkan</code> adını yalnızca root'a verir, böylece sahte bir servis bu adı alamaz. Süreç sonlandırma, geri yükleme ve yedek alma yöntemleri çağrıldığında servis polkit'e <code>tr.org.pardus.kalkan.manage</code> yetkisini sorar: bilgisayarın başındaki aktif oturum kullanıcısı izinlidir, uzaktan bağlanan biri değildir, root her zaman izinlidir.</p>
+
+<h3>6.6 Karşılaşılan problemler</h3>
+<ul>
+  <li><b>Yanlış alarm riski:</b> "Yazılan dosya sayısı" sinyali, toplu dosya oluşturan meşru işlerde alarm üretecekti; puanlama "mevcut dosya" kavramı etrafında yeniden tasarlandı (6.2). LibreOffice gibi kaydederken geçici dosya + yeniden adlandırma kullanan programlar için uzantı sinyali yalnızca mevcut dosyalara uygulanır.</li>
+  <li><b>Yavaş fidye yazılımı:</b> 2 saniyede bir dosya şifreleyen tür 5 saniyelik pencerede en çok 60 puana ulaşır. Bunu tuzak dosyalar yakalar; tuzak adları alfabede en başa (<code>.000_…</code>) ve en sona (<code>.zzz_…</code>) düşecek şekilde seçildi.</li>
+  <li><b>Test aracının kendisinin yakalanması:</b> Test klasörünü kullanıcı haklarıyla silmek de "200 mevcut dosyayı silme" demektir ve Kalkan bunu (doğru biçimde) dondurur. Test betikleri silme işlemini root ile yapar.</li>
+  <li><b>Test betiğinin dondurulması:</b> Betik içinden arka planda başlatılan sahte fidye yazılımı betikle aynı süreç grubunda olduğundan betik de donabiliyordu; sahte fidye yazılımı <code>setsid</code> ile kendi oturumunda başlatılır.</li>
+  <li><b>VirtualBox ekran sürücüsü:</b> Pardus 25'in çekirdeğindeki <code>vmwgfx</code> sürücüsü VirtualBox'ın VMSVGA kartında açılışta takıldı; VM'in ekran kartı VBoxSVGA olarak değiştirildi.</li>
+  <li><b>Tepki gecikmesi (Pardus'ta ölçüldü):</b> Sahte fidye yazılımı 200 küçük dosyayı 0,33 saniyede (dosya başına ~1,6 ms) şifreliyor. İlk sürümde servis halka tamponu GLib zamanlayıcısıyla 50 ms'de bir okuyordu; ilk denemede tespit 3. dosyada olmasına rağmen süreç donduruluncaya kadar 200 dosyanın hepsini bitirmişti. Halka tampon ayrı bir iş parçacığında, olay gelir gelmez uyanan <code>ring_buffer_poll</code> ile okunacak şekilde değiştirildi; karar motoruna erişim bir kilitle sıraya sokuldu. Bu değişiklikten sonra etkilenen dosya sayısı 14–17'ye indi.</li>
+  <li><b>Dondurma sırası:</b> Süreç ağacını <code>/proc</code>'tan taramak ~20 ms sürüyor; bu sürede ~10 dosya daha şifreleniyordu. Önce kök süreç tek bir <code>kill(SIGSTOP)</code> çağrısıyla hemen durdurulup ağaç ardından taranacak şekilde değiştirildi. Bundan sonra etkilenen dosya sayısı tasarımda hesaplanan değerlere indi: (c) 3, (a) 5, (b) 7.</li>
+  <li><b>exec sonrası program adı:</b> Kabuktan başlatılan bir programın ilk dosya olayı (çıktı yönlendirmesi) <code>exec</code>'ten önce, <code>bash</code> adıyla geliyordu; uyarıda program "bash" görünüyordu ve beyaz liste yanlış programa bakabilirdi. Program adı değişince yol <code>/proc/PID/exe</code>'den yeniden okunur.</li>
+  <li><b>eBPF programı:</b> Pardus 25.2'de (çekirdek 6.12.118) BCC ile ilk denemede derlendi ve doğrulayıcıdan geçti. Servis her açılışta programı yeniden derler: kurulumdan sonraki ilk açılışta ~52 saniye (kitaplıklar ve çekirdek başlıkları diskten ilk kez okunuyor), sonraki açılışlarda 2–20 saniye ölçüldü.</li>
+  <li><b>Panel simgesi ve uyarı sinyali:</b> Pardus'un simge temasında kullandığımız hazır simge yoktu; panelde boş bir alan görünüyordu. Kendi SVG simgelerimiz (yeşil ve kırmızı kalkan) pakete eklendi. Ayrıca arayüz <code>ThreatDetected</code> sinyalini hiç almıyordu: D-Bus bağlantısı yerel bir değişkende tutulduğu için Python tarafından toplanıyor ve abonelik kayboluyordu; bağlantı nesnenin alanında saklanarak düzeltildi.</li>
+  <li><b>polkit ve aktif oturum:</b> Arayüz SSH üzerinden başlatıldığında "Sonlandır" kararı polkit tarafından reddedildi. Bu beklenen davranıştır: kural yalnızca bilgisayarın başındaki aktif oturuma parolasız izin verir.</li>
+  <li><b>Uzun yedekleme D-Bus'ı kilitliyordu:</b> 200 MB veriyle elle yedek alınırken D-Bus yöntemleri ana döngüde çalıştığı için servis bu sürede başka hiçbir çağrıya (karar dâhil) yanıt veremiyordu ve istemci 60 saniyede zaman aşımına uğradı. Her D-Bus çağrısı ayrı bir iş parçacığında çalıştırılacak şekilde değiştirildi.</li>
+  <li><b>Tuzak adına göre yanlış alarm:</b> Birim testlerini Pardus'ta Kalkan açıkken çalıştırınca, testin <code>/tmp</code> altında oluşturduğu tuzak adlı dosya yüzünden pytest donduruldu. Tuzak kuralı artık dosya adına değil, yalnızca bizim yerleştirdiğimiz tam yollara bakıyor.</li>
+  <li><b>Karar beklenirken servisin yeniden başlaması:</b> Paket güncellenirken servis yeniden başlayınca dondurulmuş süreç sonsuza dek donuk kalıyor ve olay "yarım kaldı" olarak kapanıyordu. Artık açılışta süreç hâlâ durdurulmuş durumdaysa olay "karar bekliyor" olarak kalır; geri yükleme, bellekteki bilgi kaybolduğu için olay kaydındaki dosya listesiyle yapılır. Pardus'ta denendi: yeniden başlatmadan sonra "Sonlandır" kararıyla 200/200 dosya sağlam çıktı.</li>
+  <li><b>Root servisin kullanıcı klasörüne yazması (güvenlik gözden geçirmesi):</b> Servis root yetkisiyle, kullanıcının denetlediği klasörlere yazar (tuzak oluşturma, geri yükleme). Kodu bu gözle gözden geçirince üç açık bulduk ve kapattık. (1) Geri yüklenecek dosyanın yerine <code>/etc</code>'deki bir dosyayı gösteren sembolik bağlantı konursa düz kopyalama bağlantıyı izleyip sistem dosyasının üzerine yazardı. Artık veri aynı klasörde <code>O_EXCL|O_NOFOLLOW</code> ile açılan yeni bir geçici dosyaya yazılıp <code>rename</code> ile yerine konuyor (<code>rename</code> bağlantıyı izlemez, onun yerine geçer); üst klasör yolunda bağlantı varsa geri yükleme yapılmıyor. (2) Tuzak dosya oluşturulurken de aynı yöntem (<code>O_EXCL|O_NOFOLLOW</code>, <code>fchown</code>) kullanılıyor; korunan klasörün kendisi bir bağlantıysa atlanıyor. (3) Korunan klasöre konan bir adlandırılmış boru (FIFO) yedekleme iş parçacığını sonsuza dek bekletirdi; artık yalnızca normal dosyalar yedekleniyor. Üçü için de Linux'ta çalışan testler eklendi.</li>
+  <li><b>Saldırı sırasında süren yedek:</b> Anlık görüntüye başlangıç zamanı ad veriliyordu. Uzun bir yedek sürerken saldırı başlarsa görüntü şifrelenmiş kopyalar içerebilir ve "saldırıdan önce" sayılırdı. Artık görüntüye bitiş zamanı ad veriliyor; böyle bir görüntü geri yüklemede seçilmiyor.</li>
+  <li><b>Oturum açılışında servis hazır değil:</b> Arayüz oturum açılışında servisten önce başlayabiliyor (servis açılışta eBPF programını derliyor; bu, açılış sırasında disk önbelleği soğukken bir dakikaya kadar sürebiliyor) ve "servise ulaşılamıyor" uyarısı veriyordu. Arayüz artık 2 dakika boyunca 10 saniyede bir yeniden deniyor.</li>
+  <li><b>Başka yerden verilen karar:</b> Karar <code>sudo kalkan-ctl karar</code> ile verildiğinde arayüzdeki uyarı penceresi açık kalıyordu; testlerden sonra masaüstünde onlarca pencere birikti. Servis artık her karardan sonra <code>IncidentDecided</code> sinyali yayınlıyor, arayüz ilgili pencereyi kapatıyor.</li>
+  <li><b>Gecikmenin doğru ölçülmesi:</b> İlk ölçümlerimiz yalnızca servisin olayı işlemeye başlamasından dondurmaya kadar geçen süreyi kapsıyordu. Temiz kurulumdan hemen sonraki denemede tespit 3. dosyada olmasına rağmen 8 dosya şifrelendi: servis yeni açıldığı için olaylar kuyrukta beklemişti ve bu bekleme ölçümde görünmüyordu. eBPF olayına çekirdek zaman damgası (<code>bpf_ktime_get_ns</code>) eklendi; artık gecikme sistem çağrısından itibaren ölçülüyor (7.3).</li>
+  <li><b>Teslim zip'i:</b> Windows'ta <code>Compress-Archive</code> ile oluşturulan zip, yol ayırıcı olarak <code>\</code> kullandığı için Pardus'taki <code>unzip</code> uyarı verdi. Zip betiği girdileri standart <code>/</code> ayırıcısıyla yazacak şekilde değiştirildi ve zip Pardus'ta açılıp README adımlarıyla kurularak denendi.</li>
+</ul>
+
+<h3>6.7 Öneriden farklar</h3>
+<ul>
+  <li>Puanlamada "yazılan farklı dosya sayısı" yerine "mevcut dosyaya yazma" kullanıldı (gerekçe 6.2).</li>
+  <li><code>.deb</code> paketi debhelper yerine doğrudan <code>dpkg-deb</code> ile oluşturuldu.</li>
+  <li>Ek işlevlerden olay raporu (JSON) ve panelde olay geçmişi yapıldı; fanotify ile yazmadan önce yedek alma ve Pardus 23.x testi yapılmadı.</li>
+  <li>Yanlış alarm testinde öneride yazan 1 GB yerine 200 MB test verisi kullanıldı (dizüstü bilgisayardaki VM'i yormamak için). Firefox ile 30 dakikalık gezinme testi otomatikleştirilmedi ve bu raporda yer almıyor.</li>
+  <li>Tespit testi her tür için 10 kez tekrarlandı.</li>
+</ul>
+
+<!-- ===================================================================== -->
+<h2>7. Test ve değerlendirme</h2>
+
+<h3>7.1 Test ortamı</h3>
+<p>Windows 11 üzerinde VirtualBox 7.2; Pardus 25.2 XFCE sanal makinesi (2 çekirdek, 4 GB RAM, 30 GB disk, ekran kartı VBoxSVGA). Çekirdek sürümü: 6.12.118+deb13-amd64, Python 3.13.5, BCC (python3-bpfcc) 0.31. Tüm testler kendi yazdığımız zararsız sahte fidye yazılımıyla, yalnızca test klasörlerinde yapıldı.</p>
+
+<h3>7.2 Otomatik mantık testleri (pytest)</h3>
+<p>Linux gerektirmeyen modüller için 26 test yazıldı (<code>tests/test_*.py</code>). Bu testler gerçek dosyalar ve gerçek yedeklerle çalışır, yalnızca süreç sinyalleri sahte bir sınıfla taklit edilir. Kapsanan durumlar: entropinin metni rastgele veriden ayırması; pencerenin eski sinyalleri unutması; değişmeyen dosyaların yedekler arasında aynı inode'u paylaşması ve canlı dosyaya hiç bağlanmaması; yerinde şifrelemenin yedeği bozmaması; saldırı sırasında alınan yedeğin kullanılmaması; yerinde şifrelemenin 5. dosyada, kopyala-sil türünün 7. dosyada dondurulması; tuzağın anında dondurması; yavaş türün puanla yakalanmaması; 500 yeni rastgele dosya yazmanın alarm üretmemesi; izin verilen programın beyaz listeye eklenmesi; sahte fidye yazılımının işaret dosyası olmayan klasörde çalışmayı reddetmesi; tuzakla aynı adı taşıyan başka bir dosyanın tuzak sayılmaması; servis karar beklenirken yeniden başlasa da geri yüklemenin olay kaydındaki dosya listesiyle yapılması; geri yüklemenin ve tuzak oluşturmanın sembolik bağlantıları izlememesi; yedeklemenin adlandırılmış boruları atlaması. Sonuç: Pardus'ta <b>26/26 başarılı</b>; Windows'ta 22 başarılı, 4 Linux'a özgü test atlandı.</p>
+
+<h3>7.3 Tespit ve kayıp testi</h3>
+<p>Sahte fidye yazılımının dört türü 200 belgelik test klasöründe çalıştırıldı: (a) yerinde şifreleme, (b) şifreli kopya oluşturup orijinali silme, (c) şifreleyip uzantıyı değiştirme, (d) her dosyadan sonra 2 saniye bekleyen yavaş tür. (a)–(c) puanlamayı ölçmek için gizli dosyaları (tuzakları) atlayarak, (d) tuzaklar açıkken çalıştırıldı. Betik: <code>tests/vm/tespit_testi.sh</code>.</p>
+<table>
+  <tr><th>Tür</th><th>Çalıştırma</th><th>Durduruldu</th><th>Yakalayan</th><th>Etkilenen dosya (ortanca, aralık)</th><th>Geri yükleme sonrası kayıp</th><th>Gecikme: sistem çağrısı → SIGSTOP (ortanca / en çok)</th></tr>
+  <tr><td>(a) yerinde</td><td>10</td><td>10/10</td><td>puan</td><td>5 (5–7)</td><td>0</td><td>24,4 / 49,4 ms</td></tr>
+  <tr><td>(b) kopyala-sil</td><td>10</td><td>10/10</td><td>puan</td><td>7 (7–10)</td><td>0</td><td>24,5 / 47,6 ms</td></tr>
+  <tr><td>(c) uzantı</td><td>10</td><td>10/10</td><td>puan</td><td>3 (3–4)</td><td>0</td><td>29,8 / 40,5 ms</td></tr>
+  <tr><td>(d) yavaş</td><td>10</td><td>10/10</td><td>tuzak</td><td>0</td><td>0</td><td>25,3 / 33,0 ms</td></tr>
+</table>
+<p>Etkilenen dosya: sahte fidye yazılımının durdurulmadan önce değiştirdiği dosya sayısı. Kayıp: geri yükleme sonrası <code>ornek_belgeler.py dogrula</code> ile özgün içeriğe dönmeyen dosya sayısı; 40 çalıştırmanın hepsinde 200/200 dosya sağlam. Gecikme: tetikleyen sistem çağrısının çekirdekte gerçekleştiği andan (eBPF olayındaki <code>bpf_ktime_get_ns</code> zaman damgası) süreç ağacının dondurulmasına kadar geçen süre; olayın halka tamponda beklediği süreyi de içerir. Servisin olayı işlemeye başlamasından dondurmaya kadar geçen kısım ortanca ~24 ms; yani kuyrukta bekleme normalde ~1 ms'dir ve sürenin çoğu süreç ağacının <code>/proc</code>'tan üç tur taranmasıdır. Ölçüm, ağacın tamamı dondurulduktan sonra alınır; kök süreç ilk <code>SIGSTOP</code> ile bundan daha önce durur, yani tablo bir üst sınırdır. Bazı çalıştırmalarda hesaplanandan 1–3 dosya fazla etkilendi: olaylar tampondan farklı sırayla işlendiğinde ya da işleme anlık olarak geride kaldığında eşik bir-iki dosya geç aşılıyor.</p>
+<p>Testler dört tam çalıştırma (4 × 40) olarak yapıldı; tablo son kod sürümüyle yapılan dördüncüsüdür (<code>tests/vm/sonuclar/tespit.csv</code>). Önceki üç çalıştırma (ilki: <code>tespit_ilk_calistirma.csv</code>) da aynı sonucu verdi: 40/40 durduruldu, 0 kayıp, ortancalar 5/7/3/0. Ayrıca README'deki örnek senaryo, paket kaldırılıp teslim zip'inden yeniden kurulduktan hemen sonra adım adım denendi: tespit yine 3. dosyada oldu, ancak servis yeni açıldığı için olay işleme geride kaldı ve süreç donduruluncaya kadar 8 dosya şifrelendi; 9 dosya geri getirildi, 8 şifreli dosya karantinaya alındı, 200/200 dosya sağlam çıktı. Bu gözlem, ölçümlere çekirdek zaman damgasını eklememizin nedenidir.</p>
+<p>Hedefler (öneriden): tüm çalıştırmalarda durdurma; ortanca 10 dosyadan az etkilenme; son yedekte bulunan dosyalardan 0 kayıp; eşiğin aşılmasından SIGSTOP'a 1 saniyeden kısa süre.</p>
+
+<h3>7.4 Yanlış alarm testi</h3>
+<p>Korunan klasörlerde günlük işler yapıldı ve her birinden sonra yeni uyarı oluşup oluşmadığına bakıldı. Betik: <code>tests/vm/yanlis_alarm_testi.sh</code>.</p>
+<table>
+  <tr><th>İş</th><th>Yeni uyarı</th></tr>
+  <tr><td>Klasörü zip ile sıkıştırma (200 MB: 50 belge + 100 adet 2 MB rastgele "fotoğraf")</td><td>0</td></tr>
+  <tr><td>Klasörü tar.gz ile sıkıştırma</td><td>0</td></tr>
+  <tr><td>LibreOffice ile 50 belge kaydetme (ve yeniden kaydetme)</td><td>0 (0)</td></tr>
+  <tr><td>Fotoğraf klasörü kopyalama</td><td>0</td></tr>
+  <tr><td>git clone</td><td>0</td></tr>
+  <tr><td>apt upgrade</td><td>0</td></tr>
+</table>
+
+<h3>7.5 Ek yük</h3>
+<p>Betik: <code>tests/vm/ek_yuk_testi.sh</code>. Her tekrarda önce Kalkan kapalı, sonra açık ölçülür; 7 tekrar yapıldı, ortanca verilmiştir. Tüm tekrarlar: <code>tests/vm/sonuclar/ek_yuk_ozet.txt</code>.</p>
+<table>
+  <tr><th>Ölçüm</th><th>Kalkan kapalı</th><th>Kalkan açık</th><th>Fark</th></tr>
+  <tr><td>10.000 küçük dosya oluşturma ve yazma süresi</td><td>0,49 sn</td><td>0,51 sn</td><td>+%4</td></tr>
+  <tr><td>fio ardışık yazma (128 MB, 4 KB blok)</td><td>335 MB/s</td><td>296 MB/s</td><td>−%12 (tekrarlar 228–407 MB/s arasında, kapalı ölçümlerle örtüşüyor)</td></tr>
+  <tr><td>Servisin boştaki CPU / bellek kullanımı</td><td colspan="3">CPU %0,0 (en çok %0,2); bellek RSS 173–178 MB, bunun ~80 MB'ı BCC'nin yüklediği salt okunur LLVM/clang kitaplık kodu; servise özel bellek ~67 MB</td></tr>
+</table>
+
+<h3>7.6 Değerlendirme</h3>
+<p>Ek yük ölçümleri sanal makinede gürültülüdür: aynı ölçümün tekrarları arasında Kalkan'ın etkisinden büyük farklar oluşuyor (fio "kapalı" ölçümleri 237–376 MB/s). Bu yüzden 7 tekrarın ortancası verildi. İlk ölçümlerde çekirdek her <code>write</code> çağrısı için servise olay gönderiyordu; 7 tekrarda küçük dosyalarda +%14, fio'da −%25 ölçüldü. Puanlamanın yalnızca ilk yazmalara ihtiyaç duyduğunu görüp tanımlayıcı başına olay sayısını 4 ile sınırladık (6.1); fark +%4 ve −%12'ye indi. fio'daki farkın ne kadarının gerçek olduğu bu gürültüyle kesin söylenemez; hedefin sınırında kabul ediyoruz.</p>
+<table>
+  <tr><th>Hedef (öneriden)</th><th>Sonuç</th><th>Durum</th></tr>
+  <tr><td>Tüm saldırı çalıştırmalarında durdurma</td><td>40/40</td><td>sağlandı</td></tr>
+  <tr><td>Ortanca etkilenen dosya &lt; 10</td><td>(a) 5, (b) 7, (c) 3, (d) 0</td><td>sağlandı</td></tr>
+  <tr><td>Son yedekteki dosyalardan 0 kayıp</td><td>40 çalıştırmada 0</td><td>sağlandı</td></tr>
+  <tr><td>Eşikten SIGSTOP'a &lt; 1 sn</td><td>ortanca ~25 ms, en çok 49 ms (çekirdekteki sistem çağrısından itibaren)</td><td>sağlandı</td></tr>
+  <tr><td>Günlük işlerde 0 yanlış alarm</td><td>7 işte 0 (200 MB veriyle; Firefox testi yapılmadı)</td><td>sağlandı (küçük veriyle)</td></tr>
+  <tr><td>Yazma işlerinde &lt; %10 yavaşlama</td><td>küçük dosyalar +%4; fio ardışık yazma −%12 (yüksek gürültü)</td><td>küçük dosyalarda sağlandı; fio'da sınırda</td></tr>
+  <tr><td>Boşta &lt; %5 CPU</td><td>%0,0 (en çok %0,2)</td><td>sağlandı</td></tr>
+  <tr><td>&lt; 100 MB bellek</td><td>RSS 173–178 MB; servise özel ~67 MB</td><td><b>RSS ölçütüyle sağlanmadı</b></td></tr>
+</table>
+<p>Bellek hedefinin aşılmasının nedeni BCC'nin eBPF programını açılışta derlemek için LLVM/clang kitaplıklarını sürecin içine yüklemesidir. Bu, programı önceden derleyip (libbpf + CO-RE) yalnızca derlenmiş nesneyi yükleyen bir yapıyla giderilebilir; zaman kısıtı nedeniyle yapılmadı (bkz. 9. bölüm). Arayüz uçtan uca da denendi: uyarı penceresinde "Sonlandır ve geri getir" tıklandığında süreç sonlandırıldı, 200/200 dosya sağlam çıktı ve bildirimde geri getirilen/karantinaya alınan dosya sayıları gösterildi.</p>
+
+<!-- ===================================================================== -->
+<h2>8. Grup çalışması</h2>
+<table>
+  <tr><th>Üye</th><th>Geliştirme</th><th>Test</th></tr>
+  <tr><td>Yiğit Eren Yılmaz</td><td>eBPF izleyici (<code>monitor.c</code>, <code>monitor.py</code>); tespit kuralları ve puanlama (<code>scoring.py</code>, <code>decoys.py</code>); süreç dondurma ve sonlandırma (<code>responder.py</code>, <code>engine.py</code>)</td><td>Geri yükleme doğruluğu; tepki süresi ve ek yük ölçümleri</td></tr>
+  <tr><td>Enes Kerem Göksu</td><td>Yedekleme ve geri yükleme (<code>backup.py</code>); D-Bus/polkit (<code>dbus_api.py</code>, <code>daemon.py</code>); GTK arayüzü; <code>.deb</code> paketi; sahte fidye yazılımı ve örnek belge araçları; Pardus test VM'inin kurulumu</td><td>Tespit ve yanlış alarm testleri; temiz kurulum testi</td></tr>
+  <tr><td>Ortak</td><td>Proje önerisi, teknik rapor, README, demo videosu</td><td>Uçtan uca demo senaryosu</td></tr>
+</table>
+<p class="todo">[Grup: bu tabloyu gerçekte kimin ne yaptığına göre düzeltin. Kodun ilk sürümünün yapay zekâ asistanıyla yazıldığı 10. bölümde belirtilmiştir; burada her üyenin incelediği, test ettiği ve sözlü sunumda anlatacağı kısımlar yazılmalıdır.]</p>
+
+<!-- ===================================================================== -->
+<h2>9. Sonuç ve kısıtlar</h2>
+<p><b>Mevcut durum:</b> Önerideki asgari ürünün tüm maddeleri gerçekleştirildi: eBPF izleyici ve 5 saniyelik pencerede puanlama, tuzak dosyalar, süreç ağacının SIGSTOP ile dondurulması, Türkçe uyarı penceresi, artımlı yedek ve hedefli geri yükleme, systemd servisi ve <code>.deb</code> paketi. Paket Pardus 25.2'ye kurulup test edildi: tespit testinde 40 saldırı çalıştırmasının hepsi durduruldu ve geri yüklemeden sonra hiç dosya kaybolmadı; yanlış alarm testinde 0 uyarı çıktı. Önerideki hedeflerden bellek hedefi (100 MB) BCC'nin derleyici kitaplıkları yüzünden sağlanamadı; ardışık büyük yazmalardaki yavaşlama (−%12, gürültülü) %10 hedefinin sınırında kaldı (7.6). Paket, teslim zip'inden README'deki adımlarla temiz olarak kurulup örnek senaryo adım adım denendi.</p>
+<h3>Bilinen kısıtlar</h3>
+<ul>
+  <li>Servis BCC kullandığı için LLVM/clang kitaplıklarını belleğe yükler (RSS ~178 MB) ve her açılışta eBPF programını derler (kurulumdan sonra ilk açılışta ~50 sn, sonra 2–20 sn); bu sürede koruma yoktur. libbpf + CO-RE ile önceden derlenmiş bir program bu iki sorunu da giderir.</li>
+  <li>Son yedekten sonra oluşturulup şifrelenen dosyalar kurtarılamaz (karantinaya alınır). Yedek aralığı varsayılan 10 dakikadır.</li>
+  <li>Durdurulana kadar birkaç dosya şifrelenir; bunlar yedekten geri gelir ama son yedekten sonraki değişiklikleri kaybolur.</li>
+  <li>Kullanıcının kendi belgelerini <code>rm</code> ile kısa sürede toplu silmesi de şüpheli sayılır; uyarıda "İzin ver" ile geçilebilir.</li>
+  <li>Bir tanımlayıcıya yapılan ilk 4 yazmadan sonrakiler izlenmez; ilk 4 yazmada düz veri yazıp sonra şifreli veri yazan bir fidye yazılımı entropi sinyalinden kaçabilir (silme, uzantı değiştirme ve tuzak kuralları yine geçerlidir).</li>
+  <li>eBPF tarafı yalnızca <code>write</code> çağrısını izler; <code>pwrite</code>, <code>writev</code> ya da <code>mmap</code> ile yazan bir fidye yazılımı yalnızca silme, yeniden adlandırma ve tuzaklarla yakalanabilir.</li>
+  <li>Beyaz listedeki bir programın (ör. <code>zip</code>, <code>cp</code>) kötüye kullanılması puanla yakalanmaz; tuzak kuralı beyaz liste için de geçerlidir.</li>
+  <li>Root yetkisiyle çalışan fidye yazılımı kapsam dışıdır (servisi kapatıp yedekleri silebilir).</li>
+  <li>Yalnızca amd64 ve Pardus 25 üzerinde denendi.</li>
+</ul>
+<h3>Gelecekte yapılabilecekler</h3>
+<ul>
+  <li>fanotify izin olaylarıyla (<code>FAN_OPEN_PERM</code>) dosya yazmaya açılmadan hemen önce yedek alma; böylece son yedekten sonraki değişiklikler de kurtarılır.</li>
+  <li><code>pwrite64</code>, <code>writev</code> izleme noktalarının eklenmesi.</li>
+  <li>libbpf ve CO-RE ile önceden derlenmiş eBPF programı (çekirdek başlık dosyası bağımlılığını kaldırır).</li>
+  <li>Olay raporunu bilgi işlem birimine gönderme, Pardus 23.x uyumluluğu.</li>
+</ul>
+
+<!-- ===================================================================== -->
+<h2>10. Kaynaklar ve yapay zekâ kullanımı</h2>
+<h3>Açık kaynak bileşenler</h3>
+<table>
+  <tr><th>Bileşen</th><th>Lisans</th><th>Kullanım</th></tr>
+  <tr><td>Linux çekirdeği eBPF altyapısı</td><td>GPL-2.0</td><td>Sistem çağrısı izleme noktaları, halka tampon</td></tr>
+  <tr><td>BCC (<code>python3-bpfcc</code>)</td><td>Apache-2.0</td><td>eBPF programını derleme ve yükleme</td></tr>
+  <tr><td>PyGObject, GTK 3, GLib/GIO</td><td>LGPL-2.1+</td><td>Arayüz, D-Bus, olay döngüsü</td></tr>
+  <tr><td>libnotify, Ayatana AppIndicator</td><td>LGPL</td><td>Bildirimler, panel simgesi</td></tr>
+  <tr><td>polkit, D-Bus, systemd</td><td>LGPL / GPL</td><td>Yetki, IPC, servis yönetimi</td></tr>
+</table>
+<h3>Yararlanılan kaynaklar</h3>
+<ul>
+  <li>BCC referans kılavuzu ve örnekleri (github.com/iovisor/bcc): <code>TRACEPOINT_PROBE</code>, <code>BPF_RINGBUF_OUTPUT</code>, <code>BPF_HASH</code> kullanımı.</li>
+  <li>Linux man sayfaları: <code>openat(2)</code>, <code>write(2)</code>, <code>rename(2)</code>, <code>unlink(2)</code>, <code>proc(5)</code>, <code>signal(7)</code>, <code>setsid(1)</code>, <code>link(2)</code>.</li>
+  <li>polkit ve D-Bus belgeleri (freedesktop.org): <code>CheckAuthorization</code>, sistem veri yolu kuralları.</li>
+  <li>Karşılaştırılan projeler (yalnızca yaklaşım için, kod alınmadı): Talus, ebpfangel, Linux SecureGuard, ClamAV.</li>
+</ul>
+<h3>Yapay zekâ kullanımı</h3>
+<p>Projede yapay zekâ asistanı (Anthropic Claude) aşağıdaki amaçlarla kullanıldı:</p>
+<ul>
+  <li><b>Proje önerisi:</b> Önerinin ilk taslağı; içerik ve teknik tercihler grup tarafından gözden geçirildi.</li>
+  <li><b>Kod:</b> Kaynak kodun ilk sürümü (eBPF programı, servis, arayüz, test araçları ve test betikleri), grubun önerisindeki mimari, bileşen ayrımı ve başarı ölçütleri doğrultusunda asistan tarafından yazıldı. Kod, her dosya tek bir iş yapacak ve Türkçe açıklamalarla okunabilecek şekilde istendi.</li>
+  <li><b>Hata ayıklama ve test:</b> Pardus sanal makinesinde karşılaşılan hataların çözümü ve test betiklerinin çalıştırılması.</li>
+  <li><b>Belgeler:</b> README, VM kurulum kılavuzu ve bu raporun taslağı.</li>
+</ul>
+<p class="todo">[Grup: kendi yaptıklarınızı yazın: ör. hangi tasarım kararlarını siz verdiniz, kodun hangi kısımlarını satır satır incelediniz/değiştirdiniz, VM kurulumu ve testleri, demo.]</p>
+<p>Karşılaştırılan projelerin kodu kullanılmamıştır. Grup üyeleri teslim edilen kodu incelemiş ve sözlü sunumda açıklayabilecek durumdadır.</p>
+
+</body>
+</html>

@@ -1,0 +1,17 @@
+# Pardus Kalkan ayarları. Değişiklikten sonra: sudo systemctl restart pardus-kalkan
+# Bir satırı silmek ya da başına # koymak varsayılan değeri kullandırır.
+
+# Her kullanıcının ev dizini altında korunan klasör adları
+protected_names = ["Belgeler", "Masaüstü", "Resimler", "Documents", "Desktop", "Pictures"]
+
+# Ek korunan klasörler (tam yol)
+extra_protected_dirs = []
+
+# Tespit
+window_seconds = 5.0       # kayan pencere (saniye)
+score_threshold = 100      # bu puana ulaşan süreç dondurulur
+entropy_threshold = 6.0    # bit/bayt; bunun üstü "rastgele görünen veri"
+
+# Yedekleme
+backup_interval_minutes = 10
+backup_keep = 24

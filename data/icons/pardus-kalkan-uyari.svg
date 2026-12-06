@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64">
+  <!-- Pardus Kalkan: bekleyen uyarı (kırmızı kalkan) -->
+  <path d="M32 4 L56 13 V30 C56 45 46 55 32 60 C18 55 8 45 8 30 V13 Z" fill="#d64545" stroke="#9c2a2a" stroke-width="3"/>
+  <rect x="28.5" y="16" width="7" height="24" rx="3" fill="#ffffff"/>
+  <circle cx="32" cy="48" r="4.2" fill="#ffffff"/>
+</svg>

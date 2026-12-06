@@ -1,0 +1,26 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE policyconfig PUBLIC "-//freedesktop//DTD PolicyKit Policy Configuration 1.0//EN"
+ "http://www.freedesktop.org/standards/PolicyKit/1/policyconfig.dtd">
+<!--
+  polkit kuralı: Kalkan'da süreç sonlandırma, geri yükleme, izin verme ve
+  yedek alma işlemlerini kim yapabilir?
+
+  allow_active   = bilgisayarın başında oturan, aktif oturumdaki kullanıcı -> evet
+  allow_inactive = arka plandaki (ör. kilitli/değiştirilmiş) oturum -> hayır
+  allow_any      = diğer herkes (ör. SSH ile bağlanan) -> hayır
+  root her zaman yetkilidir (sudo kalkan-ctl ...).
+-->
+<policyconfig>
+  <vendor>Pardus Kalkan</vendor>
+  <action id="tr.org.pardus.kalkan.manage">
+    <description>Manage Pardus Kalkan incidents and backups</description>
+    <description xml:lang="tr">Pardus Kalkan olaylarını ve yedeklerini yönet</description>
+    <message>Authentication is required to manage Pardus Kalkan</message>
+    <message xml:lang="tr">Pardus Kalkan'ı yönetmek için kimlik doğrulaması gerekiyor</message>
+    <defaults>
+      <allow_any>no</allow_any>
+      <allow_inactive>no</allow_inactive>
+      <allow_active>yes</allow_active>
+    </defaults>
+  </action>
+</policyconfig>
