@@ -1,0 +1,45 @@
+PARDUS KALKAN - GRUP İÇİ NOT (UZAK'a YÜKLENECEK PAKETE GİRMEZ)
+=================================================================
+
+Bu depo projenin tamamını içerir: kod, testler, rapor, video senaryosu ve
+VM'de alınan test sonuçları. Teslim edilecek resmi zip ayrıca
+packaging/teslim_paketi.ps1 ile oluşturulacak.
+
+NEREDEN BAŞLAMALI
+-----------------
+1. README.md: proje ne yapar, nasıl kurulur, nasıl denenir.
+2. docs/rapor/technical_report.pdf: teknik rapor (10 başlık).
+3. Kodu okuma sırası (sözlü sunumda ikimiz de anlatabilmeliyiz):
+   kalkan/bpf/monitor.c   -> çekirdekteki eBPF izleyici
+   kalkan/monitor.py      -> çekirdek olaylarını Python'a taşır
+   kalkan/scoring.py      -> şüphe puanı (entropi, silme, uzantı değişimi)
+   kalkan/engine.py       -> süreç grupları, eşik, olay kaydı, karar
+   kalkan/responder.py    -> süreç ağacını dondurma (SIGSTOP) / sonlandırma
+   kalkan/decoys.py       -> tuzak dosyalar
+   kalkan/backup.py       -> hard-link yedekler ve geri yükleme
+   kalkan/daemon.py       -> servisin ana döngüsü
+   kalkan/dbus_api.py     -> arayüzle konuşma (D-Bus)
+   gui/kalkan_gui.py      -> panel simgesi ve Türkçe uyarı penceresi
+   kalkan/cli.py          -> kalkan-ctl komutu
+
+DURUM
+-----
+- Kod bitti; Pardus 25.2 VM'de test edildi.
+  pytest 26/26; tespit 40/40 (0 dosya kaybı); yanlış alarm 0;
+  ek yük küçük dosyalarda +%4, fio'da -%12.
+- Rapordaki bilinen zayıf noktalar: bellek ~178 MB (hedef 100 MB),
+  fio ölçümü %10 hedefinin sınırında.
+
+KALAN İŞLER (son tarih 7 Aralık 2026)
+-------------------------------------
+1. Rapor bölüm 8 (grup çalışması: kim ne yaptı) ve bölüm 10'daki
+   (yapay zekâ kullanımı) sarı işaretli yerler doldurulacak.
+   Dosya: docs/rapor/technical_report.html -> PDF yeniden üretilecek.
+2. 8-10 dakikalık demo videosu: docs/VIDEO_SENARYOSU.md'deki sahnelere göre.
+   Link proje kökünde VIDEO_LINK.txt dosyasına yazılacak.
+3. Teslim zip'i (Windows'ta, proje kökünde):
+   powershell -ExecutionPolicy Bypass -File packaging\teslim_paketi.ps1
+   Çıkan teslim/PardusKalkan.zip UZAK'a yüklenecek.
+
+NOT: docs/VM_SETUP.md, VirtualBox'ta Pardus kurulumu için yazılmış İngilizce
+bir kılavuzdur; teslim paketine girmez.
