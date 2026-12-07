@@ -27,6 +27,9 @@ DURUM
 - Kod bitti; Pardus 25.2 VM'de test edildi.
   pytest 26/26; tespit 40/40 (0 dosya kaybı); yanlış alarm 0;
   ek yük küçük dosyalarda +%4, fio'da -%12.
+- 7 Aralık kod incelemesi (dal: inceleme): 7 açık düzeltildi, ayrıntı
+  docs/INCELEME.md. Sonrasında pytest 37/37, tespit 60/60 (6 senaryo),
+  kaçış testi 5/5, yanlış alarm 0, hepsinde 0 kayıp.
 - Rapordaki bilinen zayıf noktalar: bellek ~178 MB (hedef 100 MB),
   fio ölçümü %10 hedefinin sınırında.
 
