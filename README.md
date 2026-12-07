@@ -49,6 +49,7 @@ yazabildiği için fidye yazılımı yedeklere ulaşamaz.
 | `gui/kalkan_gui.py` | Panel simgesi, uyarı penceresi, olay geçmişi | |
 | `tools/sahte_fidye.py` | 5 türlü zararsız sahte fidye yazılımı (yalnızca test klasöründe çalışır) | |
 | `tools/ornek_belgeler.py` | 200 örnek belge oluşturur, özetleriyle doğrular | |
+| `tools/sunum_demo.sh` | Sunum/video için aşağıdaki senaryoyu adım adım yürüten betik | |
 | `tests/test_*.py` | Linux gerektirmeyen otomatik testler (pytest) | |
 | `tests/vm/*.sh` | Pardus VM'de tespit, kaçış, yanlış alarm ve ek yük ölçümleri | |
 | `packaging/deb_olustur.sh` | `.deb` paketini oluşturur | |
@@ -215,6 +216,13 @@ Bu senaryo zararsız sahte fidye yazılımıyla, yalnızca test klasöründe ça
    olarak "Tuzak dosyaya dokunuldu" yazar. Aynı komuta `--gizlileri-atla` eklenirse
    tuzaklara dokunmaz; bu kez ~20 saniye sonra 10. dosyada "Yavaş saldırı" nedeniyle
    yakalanır.
+
+Aynı senaryo sunum ya da video için tek betikle de yürütülebilir; her adımda
+komutu gösterir, Enter'a basınca çalıştırır ve uyarı penceresindeki kararı bekler:
+```
+bash /usr/share/pardus-kalkan/tools/sunum_demo.sh hazirlik   # önce: eski denemeleri temizler
+bash /usr/share/pardus-kalkan/tools/sunum_demo.sh
+```
 
 Not: test klasörünü silmek için `sudo rm -rf` kullanın. Kullanıcı haklarıyla 200
 belgeyi silmek Kalkan'a göre fidye yazılımı davranışıdır ve dondurulursunuz.

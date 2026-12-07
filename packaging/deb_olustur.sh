@@ -22,7 +22,7 @@ install -d "$ROOT/usr/lib/pardus-kalkan"
 cp -r kalkan gui "$ROOT/usr/lib/pardus-kalkan/"
 find "$ROOT" -name __pycache__ -prune -exec rm -rf {} +
 install -d "$ROOT/usr/share/pardus-kalkan/tools"
-install -m 755 tools/*.py "$ROOT/usr/share/pardus-kalkan/tools/"
+install -m 755 tools/*.py tools/*.sh "$ROOT/usr/share/pardus-kalkan/tools/"
 install -d "$ROOT/usr/share/pardus-kalkan/tests"
 install -m 755 tests/vm/*.sh "$ROOT/usr/share/pardus-kalkan/tests/"
 
