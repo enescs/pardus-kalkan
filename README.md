@@ -11,11 +11,11 @@ yakalar, **dondurur** (SIGSTOP), kullanıcıya **Türkçe bir pencereyle sorar**
 
 Çekirdekte çalışan küçük bir eBPF programı her dosya açma, yazma, yeniden
 adlandırma ve silme işlemini görür ve root olarak çalışan servise iletir. Servis
-her süreç ağacı için son 5 saniyede bir **şüphe puanı** tutar: mevcut bir
-dosyaya yazmak, yazılan verinin rastgele görünmesi (yüksek entropi), mevcut
-dosyayı silmek ve uzantısını değiştirmek puan getirir. Puan 100'ü geçerse ya da
-süreç gizli bir **tuzak dosyaya** dokunursa ağaç dondurulur ve arayüze D-Bus ile
-haber verilir. Yedekler `/var/lib/pardus-kalkan` altındadır; oraya yalnızca root
+her süreç ağacı için bir **şüphe puanı** tutar: mevcut bir dosyaya yazmak,
+yazılan verinin rastgele görünmesi (yüksek entropi), mevcut dosyayı silmek ve
+uzantısını değiştirmek puan getirir. Son 5 saniyedeki puan 100'ü ya da son 60
+saniyedeki puan 200'ü geçerse veya süreç gizli bir **tuzak dosyaya** dokunursa
+ağaç dondurulur ve arayüze D-Bus ile haber verilir. Yedekler `/var/lib/pardus-kalkan` altındadır; oraya yalnızca root
 yazabildiği için fidye yazılımı yedeklere ulaşamaz.
 
 ```
@@ -35,10 +35,10 @@ yazabildiği için fidye yazılımı yedeklere ulaşamaz.
 
 | Dosya | Ne yapar | Ders konusu |
 |---|---|---|
-| `kalkan/bpf/monitor.c` | openat, write, rename, unlink izleme noktaları; olayları halka tampona yazar | Sistem çağrıları, çekirdek/kullanıcı alanı, eBPF doğrulayıcısı |
+| `kalkan/bpf/monitor.c` | openat, write/pwrite64/writev/pwritev, rename, unlink izleme noktaları; olayları halka tampona yazar | Sistem çağrıları, çekirdek/kullanıcı alanı, eBPF doğrulayıcısı |
 | `kalkan/monitor.py` | eBPF programını BCC ile yükler; göreli yolları ve fd → dosya eşlemesini çözer | Dosya tanımlayıcıları, /proc |
 | `kalkan/events.py` | Olayın Python karşılığı | |
-| `kalkan/scoring.py` | Shannon entropisi, puan kuralları, 5 saniyelik kayan pencere | |
+| `kalkan/scoring.py` | Shannon entropisi, puan kuralları, 5 ve 60 saniyelik kayan pencereler | |
 | `kalkan/decoys.py` | Tuzak dosyaları yerleştirir, tanır | |
 | `kalkan/responder.py` | Kök süreci ve süreç ağacını bulur; SIGSTOP/SIGCONT/SIGKILL | Süreçler, süreç grupları, sinyaller |
 | `kalkan/backup.py` | Sabit bağlantılı artımlı yedek; hedefli geri yükleme | Dosya sistemleri, inode, hard link |
@@ -47,10 +47,10 @@ yazabildiği için fidye yazılımı yedeklere ulaşamaz.
 | `kalkan/daemon.py` | Hepsini bağlayan systemd servisi | |
 | `kalkan/cli.py` | `kalkan-ctl` komutu | |
 | `gui/kalkan_gui.py` | Panel simgesi, uyarı penceresi, olay geçmişi | |
-| `tools/sahte_fidye.py` | 4 türlü zararsız sahte fidye yazılımı (yalnızca test klasöründe çalışır) | |
+| `tools/sahte_fidye.py` | 5 türlü zararsız sahte fidye yazılımı (yalnızca test klasöründe çalışır) | |
 | `tools/ornek_belgeler.py` | 200 örnek belge oluşturur, özetleriyle doğrular | |
 | `tests/test_*.py` | Linux gerektirmeyen otomatik testler (pytest) | |
-| `tests/vm/*.sh` | Pardus VM'de tespit, yanlış alarm ve ek yük ölçümleri | |
+| `tests/vm/*.sh` | Pardus VM'de tespit, kaçış, yanlış alarm ve ek yük ölçümleri | |
 | `packaging/deb_olustur.sh` | `.deb` paketini oluşturur | |
 | `data/` | systemd birimi, D-Bus ve polkit kuralları, ayar dosyası | |
 
@@ -59,6 +59,7 @@ yazabildiği için fidye yazılımı yedeklere ulaşamaz.
 | Sinyal | Puan | Neden |
 |---|---|---|
 | Mevcut bir dosyaya rastgele görünen veri yazma (entropi ≥ 6.0) | 20 | Şifreli veri rastgele görünür |
+| Rastgele veri yazılmış yeni bir dosyayı mevcut bir dosyanın üzerine taşıma | 20 | "Geçici dosyaya şifrele, orijinalin yerine koy" (atomik değiştirme) |
 | Mevcut bir dosyayı silme | 15 | "Şifreli kopya oluştur, orijinali sil" türü |
 | Mevcut bir dosyanın uzantısını değiştirme | 20 | `.odt` → `.kilitli` |
 | Tuzak dosyaya dokunma | anında | Meşru bir programın oraya yazması için neden yok |
@@ -68,10 +69,15 @@ dosyaya düz (rastgele görünmeyen) veri yazmak puan getirmez; bu yüzden zip, 
 git clone ve belge kaydetme gibi işler alarm üretmez. Bilinen programlar
 (LibreOffice, Firefox, tar, zip...) ayrıca beyaz listededir; listede programın
 **adı** değil **gerçek yolu** (`/proc/PID/exe`) aranır, çünkü ad taklit edilebilir.
+Tek istisna: `zip` ve `7z` beyaz listede olsa da **dosya sildiklerinde** puan alırlar,
+çünkü dosyaları parolalı arşive taşıyıp orijinalleri silebilirler (`zip -m -P`).
 
-Eşik 100 ile sahte fidye yazılımı türleri: (a) yerinde şifreleme 5., (b) kopyala-sil
-7., (c) şifrele+uzantı 3. dosyada durur. (d) yavaş tür eşiğe hiç ulaşmaz; onu tuzak
-dosyalar yakalar (tuzak adları alfabede en başa ve en sona düşecek şekilde seçildi).
+İki pencere vardır: 5 saniyede 100 puan (hızlı saldırı) ve 60 saniyede 200 puan
+(yavaş saldırı). Sahte fidye yazılımı türleri: (a) yerinde şifreleme 5., (b)
+kopyala-sil 7., (c) şifrele+uzantı 3., (e) atomik değiştirme 5. dosyada durur.
+(d) yavaş tür (2 sn'de bir dosya) 5 saniyelik eşiğe hiç ulaşmaz: tuzaklara
+dokunuyorsa ilk dosyada tuzak yakalar (tuzak adları alfabede en başa ve en sona
+düşecek şekilde seçildi), gizli dosyaları atlıyorsa 10. dosyada uzun pencere yakalar.
 
 ## Hedef sistem ve gereksinimler
 
@@ -130,9 +136,18 @@ kalkan-ctl durum                        # "durum": "koruma_acik"
 
 Arayüz (paneldeki yeşil kalkan) bir sonraki oturum açılışında kendiliğinden
 gelir; hemen görmek için `pardus-kalkan-gui &`. Uyarı penceresindeki kararlar
-polkit ile denetlenir: bilgisayarın başındaki kullanıcı parola girmeden karar
-verebilir; SSH gibi uzak bir oturumdan karar için `sudo kalkan-ctl karar ...`
-kullanılır.
+polkit ile denetlenir: bilgisayarın başındaki kullanıcı **Sonlandır ve dosyaları
+geri getir**'i parola girmeden seçebilir; **İzin ver** ise yönetici parolası ister.
+Fidye yazılımı da kullanıcının oturumunda çalışır: İzin ver parola istemeseydi,
+donmuş fidye yazılımının önceden başlattığı ikinci bir süreç `kalkan-ctl karar son
+izin` diyerek onu çözebilirdi. SSH gibi uzak bir oturumdan karar için
+`sudo kalkan-ctl karar ...` kullanılır.
+
+İzin verilen program kalıcı beyaz listeye eklenir. Yorumlayıcılar ve kabuklar
+(`python3`, `bash`, `perl`...), `rm`, `openssl`, `gpg` ve kullanıcının yazabildiği
+klasörlerdeki (`/home`, `/tmp`) programlar eklenmez; bunlarda izin yalnızca o an
+donmuş olan sürece verilir. Aksi hâlde `python3`'e verilen tek bir izin, sonraki
+her Python fidye yazılımını da beyaz listeye almak olurdu.
 
 Komut satırı:
 
@@ -189,7 +204,7 @@ Bu senaryo zararsız sahte fidye yazılımıyla, yalnızca test klasöründe ça
    ```
    Yine `saglam=200 ... fazla=0` yazmalı; `.kilitli` dosyalar karantinaya taşınmıştır.
 
-6. Yavaş türü deneyin (her dosyadan sonra 2 sn bekler, puan eşiğine ulaşmaz):
+6. Yavaş türü deneyin (her dosyadan sonra 2 sn bekler, 5 saniyelik eşiğe ulaşmaz):
    ```
    sudo rm -rf ~/Belgeler/kalkan-test
    python3 /usr/share/pardus-kalkan/tools/ornek_belgeler.py olustur ~/Belgeler/kalkan-test
@@ -197,7 +212,9 @@ Bu senaryo zararsız sahte fidye yazılımıyla, yalnızca test klasöründe ça
    python3 /usr/share/pardus-kalkan/tools/sahte_fidye.py ~/Belgeler/kalkan-test --mod yavas
    ```
    Gizli tuzak dosyaya dokunduğu anda (ilk dosyada) yakalanır; pencerede neden
-   olarak "Tuzak dosyaya dokunuldu" yazar.
+   olarak "Tuzak dosyaya dokunuldu" yazar. Aynı komuta `--gizlileri-atla` eklenirse
+   tuzaklara dokunmaz; bu kez ~20 saniye sonra 10. dosyada "Yavaş saldırı" nedeniyle
+   yakalanır.
 
 Not: test klasörünü silmek için `sudo rm -rf` kullanın. Kullanıcı haklarıyla 200
 belgeyi silmek Kalkan'a göre fidye yazılımı davranışıdır ve dondurulursunuz.
@@ -215,7 +232,8 @@ python3 -m pytest tests
 Pardus VM'de (paket kuruluyken, normal kullanıcıyla):
 
 ```
-bash /usr/share/pardus-kalkan/tests/tespit_testi.sh      # 4 tür x 10 çalıştırma
+bash /usr/share/pardus-kalkan/tests/tespit_testi.sh      # 6 senaryo x 10 çalıştırma
+bash /usr/share/pardus-kalkan/tests/kacis_testi.sh       # atomik, yavaş, pwrite, writev, zip -m -P
 bash /usr/share/pardus-kalkan/tests/yanlis_alarm_testi.sh
 bash /usr/share/pardus-kalkan/tests/ek_yuk_testi.sh
 ```
@@ -245,15 +263,32 @@ Ham veriler `tests/vm/sonuclar/` klasöründedir; ayrıntı teknik raporun 7. b�
 | Yanlış alarm (200 MB veri, 7 iş) | 0 uyarı |
 | Ek yük (7 tekrarın ortancası) | 10.000 küçük dosya +%4; fio ardışık yazma −%12 (VM'de gürültü yüksek); boşta CPU %0; bellek RSS ~178 MB (~80 MB'ı LLVM/clang kitaplıkları) |
 
+### Kod incelemesinden sonra (7 Aralık 2026)
+
+İnceleme sırasında bulunan 7 açık ve düzeltmeleri `docs/INCELEME.md` içindedir.
+Düzeltilmiş sürümle bütün testler Pardus 25.2'de (çekirdek 6.12.118) yeniden çalıştırıldı:
+
+| Test | Sonuç |
+|---|---|
+| pytest | 37 test: 36 başarılı + 1 atlandı (root ister); `sudo` ile 37/37 |
+| Tespit (6 senaryo × 10) | 60/60 durduruldu, 0 kayıp; ortanca etkilenen dosya: yerinde 5, kopyala-sil 7, uzantı 3, yavaş 0 (tuzak), yavaş + gizlileri atla 10 (uzun pencere), atomik 5 |
+| Kaçış (atomik, yavaş, pwrite, writev, zip -m -P) | İlk sürüm 0/5 yakaladı; düzeltilmiş sürüm 5/5, 0 kayıp |
+| Yanlış alarm (200 MB veri, 7 iş) | 0 uyarı |
+| Ek yük (3 tekrar) | Ölçüm gürültüsü içinde fark yok; bellek RSS ~180 MB |
+
 ## Bilinen sınırlar
 
 - Son yedekten sonra oluşturulup şifrelenen dosyalar kurtarılamaz (karantinaya
   alınır). Yedek aralığı `config.toml` içinden kısaltılabilir.
 - Kullanıcının kendi belgelerini `rm` ile toplu silmesi de şüpheli sayılır;
-  pencerede "İzin ver" denerek geçilebilir.
+  pencerede "İzin ver" denerek (yönetici parolasıyla) geçilebilir.
 - Root yetkisiyle çalışan fidye yazılımı kapsam dışıdır.
-- eBPF tarafı yalnızca `write` çağrısını izler (`pwrite`, `mmap` ile yazma izlenmez)
-  ve ek yükü azaltmak için her açık dosyada yalnızca ilk 4 yazmaya bakar.
+- eBPF tarafı `write`, `pwrite64`, `writev` ve `pwritev` çağrılarını izler; `mmap`
+  ile ve `io_uring` ile yazma izlenmez. Ek yükü azaltmak için her açık dosyada
+  yalnızca ilk 4 yazmaya bakar.
+- Puan süreç grubu (PGID) üzerinden toplanır. Her dosya için `setsid` ile YENİ bir
+  oturumda ayrı bir alt süreç başlatan fidye yazılımında her alt süreç ayrı
+  sayılır ve hızlı pencerenin eşiğine ulaşmaz (tuzak dosyalar yine yakalar).
 - BCC, eBPF programını servis her açıldığında derler: bu sürede (kurulumdan sonra
   ilk açılışta ~50 sn, sonra 2–20 sn) koruma yoktur. LLVM kitaplıkları yüzünden
   bellek kullanımı ~178 MB'tır.

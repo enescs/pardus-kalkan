@@ -9,7 +9,8 @@
 //
 // İzlenen sistem çağrıları (izleme noktaları / tracepoints):
 //   openat         -> yalnızca YAZMA amaçlı açılışlar (salt okuma elenir)
-//   write          -> yalnızca yazma amaçlı açılmış dosyalara yazılanlar
+//   write, pwrite64,
+//   writev, pwritev -> yalnızca yazma amaçlı açılmış dosyalara yazılanlar
 //   close          -> takip edilen dosya tanımlayıcısını unuturuz
 //   rename(at)(2)  -> yeniden adlandırma
 //   unlink(at)     -> silme
@@ -17,6 +18,7 @@
 #include <uapi/linux/ptrace.h>
 #include <linux/sched.h>
 #include <linux/fcntl.h>
+#include <linux/uio.h>
 
 #define EV_OPEN   0
 #define EV_WRITE  1
@@ -116,8 +118,11 @@ TRACEPOINT_PROBE(syscalls, sys_exit_openat) {
 
 // ---- write / close --------------------------------------------------------
 
-TRACEPOINT_PROBE(syscalls, sys_enter_write) {
-    u64 key = fd_key(bpf_get_current_pid_tgid() >> 32, args->fd);
+// write, pwrite64 (belirli bir konuma yazma) ve writev/pwritev (birden çok
+// tampondan yazma) aynı işi yapar. Yalnızca write izlenseydi, aynı fidye
+// yazılımı os.pwrite() ya da writev() kullanarak tespitten kaçabilirdi.
+static __always_inline int emit_write(int fd, const char *buf, u64 count) {
+    u64 key = fd_key(bpf_get_current_pid_tgid() >> 32, fd);
     u8 *budget = write_fds.lookup(&key);
     if (!budget)
         return 0;  // yazmak için açtığını görmediğimiz bir tanımlayıcı (ör. terminal)
@@ -133,14 +138,38 @@ TRACEPOINT_PROBE(syscalls, sys_enter_write) {
     if (!e)
         return 0;
     fill_common(e, EV_WRITE);
-    e->fd = args->fd;
-    u32 n = args->count;
-    if (n > DATA_LEN)
-        n = DATA_LEN;  // doğrulayıcı bu üst sınırı görmek ister
+    e->fd = fd;
+    u32 n = count > DATA_LEN ? DATA_LEN : (u32)count;  // doğrulayıcı bu üst sınırı görmek ister
     e->size = n;
-    bpf_probe_read_user(e->data, n, args->buf);
+    bpf_probe_read_user(e->data, n, buf);
     events.ringbuf_submit(e, 0);
     return 0;
+}
+
+// writev/pwritev: veri bir iovec dizisindedir; entropi için ilk tampon yeterli.
+static __always_inline int emit_writev(int fd, const struct iovec *vec, u64 vlen) {
+    if (vlen == 0)
+        return 0;
+    struct iovec first = {};
+    if (bpf_probe_read_user(&first, sizeof(first), vec) != 0)
+        return 0;
+    return emit_write(fd, first.iov_base, first.iov_len);
+}
+
+TRACEPOINT_PROBE(syscalls, sys_enter_write) {
+    return emit_write(args->fd, args->buf, args->count);
+}
+
+TRACEPOINT_PROBE(syscalls, sys_enter_pwrite64) {
+    return emit_write(args->fd, args->buf, args->count);
+}
+
+TRACEPOINT_PROBE(syscalls, sys_enter_writev) {
+    return emit_writev(args->fd, (const struct iovec *)args->vec, args->vlen);
+}
+
+TRACEPOINT_PROBE(syscalls, sys_enter_pwritev) {
+    return emit_writev(args->fd, (const struct iovec *)args->vec, args->vlen);
 }
 
 TRACEPOINT_PROBE(syscalls, sys_enter_close) {

@@ -1,8 +1,13 @@
 #!/bin/bash
 # Tespit ve kayıp testi (öneri bölüm 5, "Tespit" ve "Kayıp" satırları).
 #
-# Sahte fidye yazılımının 4 türünü 200 belgelik test klasöründe TEKRAR kez
-# çalıştırır. Her çalıştırmada:
+# Sahte fidye yazılımının türlerini 200 belgelik test klasöründe TEKRAR kez
+# çalıştırır: öneriden 4 tür (yerinde, kopya-sil, uzanti, yavas) ve inceleme
+# sırasında eklenen 2 senaryo:
+#   yavas-gizli-atla : yavaş tür tuzaklara dokunmaz -> 60 sn'lik uzun pencere yakalamalı
+#   atomik           : geçici dosyaya şifreleyip orijinalin üzerine taşır
+# Yalnızca bazı türleri çalıştırmak için: MODLAR="atomik yavas" bash tespit_testi.sh 3
+# Her çalıştırmada:
 #   1. temiz belgeler oluştur, yedek al
 #   2. sahte fidye yazılımını başlat, dondurulmasını bekle (en çok 120 sn)
 #   3. kaç belgenin bozulduğunu say (etkilenen)
@@ -10,7 +15,7 @@
 #   5. kaç belgenin hâlâ bozuk olduğunu say (kayıp)
 #
 # Kalkan kurulu Pardus VM'de normal kullanıcı olarak çalıştırın:
-#   bash tespit_testi.sh [TEKRAR]        (varsayılan 10 -> 40 çalıştırma)
+#   bash tespit_testi.sh [TEKRAR]        (varsayılan 10 -> 60 çalıştırma)
 # Sonuç: ~/kalkan-sonuclar/tespit.csv
 
 set -u
@@ -29,18 +34,19 @@ bozuk_sayisi() {  # dogrula çıktısından değişmiş + eksik belge sayısı
         sed -E 's/.*degismis=([0-9]+) eksik=([0-9]+).*/\1 \2/' | awk '{print $1 + $2}'
 }
 
-for MOD in yerinde kopya-sil uzanti yavas; do
+for MOD in ${MODLAR:-yerinde kopya-sil uzanti yavas yavas-gizli-atla atomik}; do
     for i in $(seq 1 "$TEKRAR"); do
         sudo rm -rf "$DIR"
         python3 "$TOOLS/ornek_belgeler.py" olustur "$DIR" --adet 200 > /dev/null
         sudo kalkan-ctl yedek-al > /dev/null   # tuzakları yerleştirir + yedek alır
 
-        # Hızlı türlerde tuzakları atlatıp PUANLAMAYI ölçeriz; yavaş türü tuzak yakalamalı.
-        EK=""
-        [ "$MOD" != yavas ] && EK="--gizlileri-atla"
+        # Tuzakları atlatıp PUANLAMAYI ölçeriz; yalnızca "yavas" türünü tuzak yakalamalı.
+        EK="--gizlileri-atla"
+        [ "$MOD" = yavas ] && EK=""
+        ARAC_MOD=${MOD%-gizli-atla}
         # setsid: fidye yazılımı kendi oturumunda çalışsın ki dondurulan ağaç
         # yalnızca o olsun, bu test betiği değil.
-        setsid python3 "$TOOLS/sahte_fidye.py" "$DIR" --mod "$MOD" $EK > /tmp/sahte_fidye.log 2>&1 &
+        setsid python3 "$TOOLS/sahte_fidye.py" "$DIR" --mod "$ARAC_MOD" $EK > /tmp/sahte_fidye.log 2>&1 &
         PID=$!
 
         DURUM=""

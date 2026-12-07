@@ -34,6 +34,22 @@ def _copy_owner(src_stat, dest):
         os.chown(dest, src_stat.st_uid, src_stat.st_gid)
 
 
+def _make_parents(parent, owner_stat):
+    """Eksik klasörleri oluşturur ve sahibini dosyanın sahibi yapar.
+
+    os.makedirs root olarak çalışınca klasörler root'a ait olurdu: fidye yazılımı
+    bir klasörü tümden silmişse, geri getirilen klasöre kullanıcı artık dosya
+    kaydedemezdi.
+    """
+    missing = []
+    while parent and not os.path.lexists(parent):
+        missing.append(parent)
+        parent = os.path.dirname(parent)
+    for folder in reversed(missing):
+        os.mkdir(folder, 0o755)
+        _copy_owner(owner_stat, folder)
+
+
 def _restore_one(src, path):
     """Yedekteki src dosyasını canlı path yoluna GÜVENLE geri yazar.
 
@@ -47,10 +63,10 @@ def _restore_one(src, path):
     parent = os.path.dirname(path)
     if os.path.normcase(os.path.realpath(parent)) != os.path.normcase(os.path.abspath(parent)):
         return False
-    os.makedirs(parent, exist_ok=True)  # fidye yazılımı klasörü de silmiş olabilir
     temp = os.path.join(parent, ".kalkan-geri-" + os.urandom(6).hex())
     flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_NOFOLLOW", 0)
     try:
+        _make_parents(parent, os.stat(src))  # fidye yazılımı klasörü de silmiş olabilir
         fd = os.open(temp, flags, 0o600)
         with os.fdopen(fd, "wb") as out, open(src, "rb") as inp:
             shutil.copyfileobj(inp, out)

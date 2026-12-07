@@ -1,0 +1,6 @@
+senaryo,durduruldu,neden,etkilenen,kayip
+atomik,evet,"Şüphe puanı 100 (eşik 100)",5,0
+yavas,evet,"Yavaş saldırı: son 60 sn'de şüphe puanı 200 (eşik 200)",10,0
+pwrite,evet,"Şüphe puanı 100 (eşik 100)",5,0
+writev,evet,"Şüphe puanı 100 (eşik 100)",16,0
+zip-parola,evet,"Şüphe puanı 105 (eşik 100)",32,0

@@ -119,7 +119,8 @@ class AlertWindow(Gtk.Window):
         self.deciding = True
         self.allow_button.set_sensitive(False)
         self.kill_button.set_sensitive(False)
-        self.status.set_text("İşleniyor..." if action == "izin" else "Sonlandırılıyor, dosyalar geri getiriliyor...")
+        self.status.set_text("İzin için yönetici parolası bekleniyor..." if action == "izin"
+                             else "Sonlandırılıyor, dosyalar geri getiriliyor...")
         run_in_background(lambda: dbus_api.call("Decide", self.incident["id"], action), self.decided)
 
     def decided(self, result, error):
@@ -135,6 +136,9 @@ class AlertWindow(Gtk.Window):
                    f"{len(report['geri_yuklenen'])} dosya geri getirildi, "
                    f"{len(report['karantinaya_alinan'])} dosya karantinaya alındı, "
                    f"{len(report['kurtarilamayan'])} dosya kurtarılamadı.")
+        elif result.get("izin_kapsami") == "yalnizca_bu_surec":
+            notify("İzin verildi", f"{result['program']} devam ediyor. Bu program (yorumlayıcı ya da "
+                                   "kullanıcı klasöründeki bir dosya) kalıcı beyaz listeye eklenmedi.")
         else:
             notify("İzin verildi", f"{result['program']} beyaz listeye eklendi ve devam ediyor.")
         self.destroy()

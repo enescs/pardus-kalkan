@@ -25,7 +25,7 @@ if (Test-Path $cikti) { Remove-Item -Recurse -Force $cikti }
 New-Item -ItemType Directory -Force (Join-Path $klasor "source_code") | Out-Null
 
 # Kaynak kod: yalnızca gerekli klasör ve dosyalar
-$parcalar = @("kalkan", "gui", "tools", "tests", "data", "packaging", "README.md")
+$parcalar = @("kalkan", "gui", "tools", "tests", "data", "packaging", "README.md", "docs\INCELEME.md")
 foreach ($p in $parcalar) {
     $hedef = Join-Path (Join-Path $klasor "source_code") $p
     New-Item -ItemType Directory -Force (Split-Path -Parent $hedef) | Out-Null

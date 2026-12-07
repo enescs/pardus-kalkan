@@ -22,6 +22,26 @@ DEFAULT_WHITELIST = [
     "/usr/bin/apt*", "/usr/bin/dpkg*",
 ]
 
+# Beyaz listedeki bu programlar da dosya SİLDİĞİNDE puan alır. zip ve 7z dosyaları
+# parolayla şifreleyip orijinalleri silebilir (zip -m -P, 7z a -p -sdl): sistemde
+# hazır bulunan bir aracı fidye yazılımı olarak kullanmanın en kolay yolu budur.
+# Bunların olağan kullanımı (arşiv oluşturma, açma) dosya silmez; yanlış alarm çıkmaz.
+DELETE_STILL_COUNTS = ["/usr/bin/zip", "/usr/bin/7z*"]
+
+# "İzin ver" kararı bu programları KALICI beyaz listeye eklemez; yalnızca o an
+# donmuş olan süreç ağacına izin verilir. Yorumlayıcılar ve kabuklar her betiği
+# çalıştırır: python3'ü beyaz listeye almak, sonraki her Python fidye yazılımını
+# da beyaz listeye almak demektir. Kullanıcının yazabildiği klasörlerdeki
+# programlar da eklenmez: fidye yazılımı aynı yola kendi dosyasını koyabilir.
+NEVER_WHITELIST = [
+    "/usr/bin/python*", "/usr/bin/perl*", "/usr/bin/ruby*", "/usr/bin/php*",
+    "/usr/bin/node*", "/usr/bin/nodejs", "/usr/bin/java", "/usr/lib/jvm/*",
+    "/usr/bin/bash", "/usr/bin/sh", "/usr/bin/dash", "/usr/bin/zsh", "/usr/bin/busybox",
+    "/usr/bin/env", "/usr/bin/rm", "/usr/bin/shred", "/usr/bin/dd", "/usr/bin/openssl",
+    "/usr/bin/gpg*", "/usr/bin/ccrypt", "/usr/bin/age",
+    "/home/*", "/tmp/*", "/var/tmp/*", "/dev/shm/*", "/run/user/*", "",
+]
+
 
 @dataclass
 class Config:
@@ -34,11 +54,17 @@ class Config:
     window_seconds: float = 5.0        # kayan pencere uzunluğu
     score_threshold: int = 100         # bu puana ulaşan süreç dondurulur
     entropy_threshold: float = 6.0     # bit/bayt; 256 baytlık örnekte rastgele veri ~7.2 verir
+    # Yavaş fidye yazılımı için ikinci pencere: 5 sn'lik eşiğin altında kalmak için
+    # dosyaları aralıklı şifreleyen süreç burada birikir (2 sn'de bir dosya -> 10. dosya).
+    long_window_seconds: float = 60.0
+    long_score_threshold: int = 200
 
     backup_interval_minutes: int = 10  # kaç dakikada bir yedek alınır
     backup_keep: int = 24              # kaç anlık görüntü saklanır
 
     whitelist: list = field(default_factory=lambda: list(DEFAULT_WHITELIST))
+    delete_still_counts: list = field(default_factory=lambda: list(DELETE_STILL_COUNTS))
+    never_whitelist: list = field(default_factory=lambda: list(NEVER_WHITELIST))
     state_dir: str = STATE_DIR
 
     def protected_dirs(self):

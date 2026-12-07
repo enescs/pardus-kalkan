@@ -23,13 +23,15 @@ from . import events, scoring
 class Group:
     """Bir kök sürecin (ve alt süreçlerinin) izlenen durumu."""
 
-    def __init__(self, root, exe, comm, now, window_seconds):
+    def __init__(self, root, exe, comm, now, window_seconds, long_window_seconds):
         self.root = root
         self.exe = exe
         self.comm = comm
         self.first_seen = now     # geri yüklemede bu andan önceki yedek kullanılır
         self.last_seen = now
-        self.window = scoring.Window(window_seconds)
+        self.window = scoring.Window(window_seconds)            # hızlı saldırı (5 sn)
+        self.long_window = scoring.Window(long_window_seconds)  # yavaş saldırı (60 sn)
+        self.random_new = set()   # rastgele veri yazılmış yeni dosyalar (atomik değiştirme)
         # Dokunulan dosyalar (sürecin TÜM ömrü boyunca; yalnızca son 5 saniye değil):
         self.changed = set()      # yazılan, silinen ya da adı değiştirilen eski dosyalar
         self.created = set()      # yeniden adlandırma sonucu oluşan yeni adlar
@@ -50,14 +52,26 @@ class Engine:
         self.groups = {}              # kök pid -> Group
         self.incidents = {}           # olay no -> olay kaydı
         self.paused_backups = False   # bekleyen bir olay varken yedek alınmaz
+        # "İzin ver" denmiş ama kalıcı beyaz listeye alınmamış süreç ağaçları
+        # (ör. python3 ile çalışan bir betik): kök pid -> programın yolu.
+        self.allowed_roots = {}
 
     # ---- yardımcılar -------------------------------------------------------
 
     def is_protected(self, path):
         return any(path.startswith(d) for d in self.protected_dirs)
 
+    @staticmethod
+    def _matches(exe, patterns):
+        return any(fnmatch.fnmatch(exe, pattern) for pattern in patterns)
+
     def is_whitelisted(self, exe):
-        return any(fnmatch.fnmatch(exe, pattern) for pattern in self.config.whitelist)
+        return self._matches(exe, self.config.whitelist)
+
+    def _is_allowed_root(self, group):
+        """Kullanıcı bu ağaca bir kez izin verdi mi? (pid yeniden kullanılırsa program farklıdır)"""
+        allowed_exe = self.allowed_roots.get(group.root)
+        return allowed_exe is not None and allowed_exe == self.responder.exe_of(group.root)
 
     # ---- olay işleme -------------------------------------------------------
 
@@ -69,7 +83,8 @@ class Engine:
         group = self.groups.get(root)
         if group is None:
             exe = self.responder.exe_of(event.pid)
-            group = self.groups[root] = Group(root, exe, event.comm, now, self.config.window_seconds)
+            group = self.groups[root] = Group(root, exe, event.comm, now, self.config.window_seconds,
+                                              self.config.long_window_seconds)
         group.last_seen = now
         if event.comm != group.comm:
             # Süreç exec() ile başka bir programa dönüşmüş (ör. bash -> python3):
@@ -83,8 +98,12 @@ class Engine:
             return
 
         touches = [p for p in (event.path, event.new_path) if p and self.is_protected(p)]
-        if not touches or self.is_whitelisted(group.exe):
+        if not touches or self._is_allowed_root(group):
             return
+        whitelisted = self.is_whitelisted(group.exe)
+        if whitelisted and not (event.kind == events.UNLINK
+                                and self._matches(group.exe, self.config.delete_still_counts)):
+            return  # beyaz listedeki programın yalnızca zip/7z silmeleri puanlanır
 
         # 2) Hangi dosyalara dokunduğunu kaydet (geri yükleme bu listeyi kullanır).
         #    Yazmak için açtığı, yazdığı, sildiği ya da adını değiştirdiği her dosya.
@@ -101,18 +120,32 @@ class Engine:
             self._save(group.incident)  # servis yeniden başlarsa liste kayıttan okunur
             return
         for signal, path in scoring.signals_for(event, self.backup.has_file,
-                                                self.config.entropy_threshold):
+                                                self.config.entropy_threshold, group.random_new):
             group.window.add(signal, path, now)
+            group.long_window.add(signal, path, now)
         score = group.window.score(now)
         if score >= self.config.score_threshold:
             self._freeze(group, f"Şüphe puanı {score} (eşik {self.config.score_threshold})", now, event)
+            return
+        long_score = group.long_window.score(now)
+        if long_score >= self.config.long_score_threshold:
+            self._freeze(group, f"Yavaş saldırı: son {self.config.long_window_seconds:g} sn'de şüphe "
+                                f"puanı {long_score} (eşik {self.config.long_score_threshold})", now, event)
 
-    def forget_idle(self, idle_seconds=60):
-        """Uzun süredir sessiz ve donmamış grupları unutur (bellek sınırsız büyümesin)."""
+    def forget_idle(self, idle_seconds=None):
+        """Uzun süredir sessiz ve donmamış grupları unutur (bellek sınırsız büyümesin).
+
+        Uzun pencere (60 sn) dolmadan grubu unutmayız; yoksa yavaş saldırının puanı silinirdi.
+        """
+        if idle_seconds is None:
+            idle_seconds = max(60, self.config.long_window_seconds)
         now = self.clock()
         for root, group in list(self.groups.items()):
             if not group.incident and now - group.last_seen > idle_seconds:
                 del self.groups[root]
+        for root in list(self.allowed_roots):
+            if not self.responder.exe_of(root):  # süreç sonlanmış
+                del self.allowed_roots[root]
 
     # ---- müdahale ----------------------------------------------------------
 
@@ -135,7 +168,7 @@ class Engine:
             "kok_pid": group.root,
             "pidler": pids,
             "neden": reason,
-            "sinyaller": group.window.summary(now),
+            "sinyaller": group.long_window.summary(now),  # son 60 sn (5 sn'liği de kapsar)
             "dosyalar": sorted(group.changed)[:200],
             "olusturulan": sorted(group.created)[:200],
             "zaman": now,
@@ -170,9 +203,17 @@ class Engine:
             incident["geri_yukleme"] = self.backup.restore(restore, remove, started, quarantine)
             incident["durum"] = "sonlandirildi"
         elif action == "izin":
+            exe = incident["yol"]
+            if self._matches(exe, self.config.never_whitelist):
+                # Yorumlayıcı, kabuk ya da kullanıcı klasöründeki bir program: yalnızca
+                # bu süreç ağacına izin ver; program kalıcı beyaz listeye girmez.
+                self.allowed_roots[incident["kok_pid"]] = self.responder.exe_of(incident["kok_pid"])
+                incident["izin_kapsami"] = "yalnizca_bu_surec"
+            else:
+                if exe not in self.config.whitelist:
+                    self.config.whitelist.append(exe)
+                incident["izin_kapsami"] = "beyaz_liste"
             self.responder.resume(incident["pidler"])
-            if incident["yol"] and incident["yol"] not in self.config.whitelist:
-                self.config.whitelist.append(incident["yol"])
             incident["durum"] = "izin_verildi"
         else:
             return {"hata": "Bilinmeyen karar: " + action}

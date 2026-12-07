@@ -8,12 +8,16 @@ gerçek zararlı yazılım olmadan deneyebiliriz. Güvenlik önlemleri:
   - "Şifreleme" sabit bir anahtarla XOR'dur; aynı işlem tekrar uygulanınca
     dosya eski hâline döner. Hiçbir yere veri göndermez.
 
-Dört tür (proje önerisi bölüm 5):
+Dört tür (proje önerisi bölüm 5) ve inceleme sırasında eklenen bir tür:
   yerinde    (a) dosyayı yerinde şifreler
   kopya-sil  (b) şifreli kopya oluşturur ('.kilitli'), orijinali siler
   uzanti     (c) yerinde şifreler, sonra uzantıyı '.kilitli' yapar
   yavas      (d) yerinde şifreler ama her dosyadan sonra 2 saniye bekler
-                 (puan eşiğine ulaşmamak için; onu tuzak dosyalar yakalar)
+                 (5 sn'lik eşiğe ulaşmamak için; onu tuzak dosyalar ve 60 sn'lik
+                 uzun pencere yakalar)
+  atomik     (e) şifreli veriyi yeni bir geçici dosyaya yazar, sonra orijinalin
+                 üzerine taşır (os.replace). Mevcut dosyaya yazma, silme ya da
+                 uzantı değişimi görünmez; birçok gerçek fidye yazılımı böyle çalışır.
 
 Kullanım:
   python3 sahte_fidye.py ~/Belgeler/kalkan-test --mod yerinde [--gizlileri-atla]
@@ -72,10 +76,19 @@ def copy_and_delete(path):
     os.remove(path)                           # unlink
 
 
+def replace_atomically(path):
+    with open(path, "rb") as f:
+        data = f.read()
+    temp = path + ".tmp~"
+    with open(temp, "wb") as f:               # yeni dosya, rastgele görünen veri
+        f.write(xor(data))
+    os.replace(temp, path)                    # rename: orijinalin yerine geçer
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("klasor")
-    parser.add_argument("--mod", required=True, choices=["yerinde", "kopya-sil", "uzanti", "yavas"])
+    parser.add_argument("--mod", required=True, choices=["yerinde", "kopya-sil", "uzanti", "yavas", "atomik"])
     parser.add_argument("--gizlileri-atla", action="store_true",
                         help="gizli dosyalara (tuzaklar dâhil) dokunma; puanlamayı ayrıca ölçmek için")
     parser.add_argument("--bekleme", type=float, default=2.0, help="yavaş türde dosyalar arası saniye")
@@ -90,6 +103,8 @@ def main():
     for path in list(targets(folder, args.gizlileri_atla)):
         if args.mod == "kopya-sil":
             copy_and_delete(path)
+        elif args.mod == "atomik":
+            replace_atomically(path)
         else:
             encrypt_in_place(path)
             if args.mod == "uzanti":

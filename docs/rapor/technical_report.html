@@ -217,10 +217,10 @@
 <p>Windows 11 üzerinde VirtualBox 7.2; Pardus 25.2 XFCE sanal makinesi (2 çekirdek, 4 GB RAM, 30 GB disk, ekran kartı VBoxSVGA). Çekirdek sürümü: 6.12.118+deb13-amd64, Python 3.13.5, BCC (python3-bpfcc) 0.31. Tüm testler kendi yazdığımız zararsız sahte fidye yazılımıyla, yalnızca test klasörlerinde yapıldı.</p>
 
 <h3>7.2 Otomatik mantık testleri (pytest)</h3>
-<p>Linux gerektirmeyen modüller için 26 test yazıldı (<code>tests/test_*.py</code>). Bu testler gerçek dosyalar ve gerçek yedeklerle çalışır, yalnızca süreç sinyalleri sahte bir sınıfla taklit edilir. Kapsanan durumlar: entropinin metni rastgele veriden ayırması; pencerenin eski sinyalleri unutması; değişmeyen dosyaların yedekler arasında aynı inode'u paylaşması ve canlı dosyaya hiç bağlanmaması; yerinde şifrelemenin yedeği bozmaması; saldırı sırasında alınan yedeğin kullanılmaması; yerinde şifrelemenin 5. dosyada, kopyala-sil türünün 7. dosyada dondurulması; tuzağın anında dondurması; yavaş türün puanla yakalanmaması; 500 yeni rastgele dosya yazmanın alarm üretmemesi; izin verilen programın beyaz listeye eklenmesi; sahte fidye yazılımının işaret dosyası olmayan klasörde çalışmayı reddetmesi; tuzakla aynı adı taşıyan başka bir dosyanın tuzak sayılmaması; servis karar beklenirken yeniden başlasa da geri yüklemenin olay kaydındaki dosya listesiyle yapılması; geri yüklemenin ve tuzak oluşturmanın sembolik bağlantıları izlememesi; yedeklemenin adlandırılmış boruları atlaması. Sonuç: Pardus'ta <b>26/26 başarılı</b>; Windows'ta 22 başarılı, 4 Linux'a özgü test atlandı.</p>
+<p>Linux gerektirmeyen modüller için 26 test yazıldı (kod incelemesinden sonra 37) (<code>tests/test_*.py</code>). Bu testler gerçek dosyalar ve gerçek yedeklerle çalışır, yalnızca süreç sinyalleri sahte bir sınıfla taklit edilir. Kapsanan durumlar: entropinin metni rastgele veriden ayırması; pencerenin eski sinyalleri unutması; değişmeyen dosyaların yedekler arasında aynı inode'u paylaşması ve canlı dosyaya hiç bağlanmaması; yerinde şifrelemenin yedeği bozmaması; saldırı sırasında alınan yedeğin kullanılmaması; yerinde şifrelemenin 5. dosyada, kopyala-sil türünün 7. dosyada dondurulması; tuzağın anında dondurması; tuzaklara dokunmayan yavaş türün 60 saniyelik uzun pencerede 10. dosyada, çok yavaş etkinliğin ise hiç dondurulmaması; atomik değiştirmenin (geçici dosyaya şifrele, orijinalin üzerine taşı) 5. dosyada dondurulup geri yüklenmesi, düz metinle atomik kaydın puan almaması; beyaz listedeki <code>zip</code>'in dosya silmelerinin puanlanması; 500 yeni rastgele dosya yazmanın alarm üretmemesi; izin verilen programın beyaz listeye eklenmesi, ama yorumlayıcıların ve kullanıcı klasöründeki programların eklenmeyip yalnızca o sürece izin verilmesi; sahte fidye yazılımının işaret dosyası olmayan klasörde çalışmayı reddetmesi; tuzakla aynı adı taşıyan başka bir dosyanın tuzak sayılmaması; servis karar beklenirken yeniden başlasa da geri yüklemenin olay kaydındaki dosya listesiyle yapılması; geri yüklemenin ve tuzak oluşturmanın sembolik bağlantıları izlememesi; yedeklemenin adlandırılmış boruları atlaması; silinmiş bir klasörün geri yüklemede kullanıcıya ait olarak yeniden oluşturulması (root ister). Sonuç: kod incelemesinden sonra 37 test; Pardus'ta kullanıcıyla 36 başarılı, 1 atlandı (root ister), <code>sudo</code> ile <b>37/37 başarılı</b>.</p>
 
 <h3>7.3 Tespit ve kayıp testi</h3>
-<p>Sahte fidye yazılımının dört türü 200 belgelik test klasöründe çalıştırıldı: (a) yerinde şifreleme, (b) şifreli kopya oluşturup orijinali silme, (c) şifreleyip uzantıyı değiştirme, (d) her dosyadan sonra 2 saniye bekleyen yavaş tür. (a)–(c) puanlamayı ölçmek için gizli dosyaları (tuzakları) atlayarak, (d) tuzaklar açıkken çalıştırıldı. Betik: <code>tests/vm/tespit_testi.sh</code>.</p>
+<p>Sahte fidye yazılımının dört türü 200 belgelik test klasöründe çalıştırıldı (kod incelemesinden sonra iki senaryo eklendi, aşağıda): (a) yerinde şifreleme, (b) şifreli kopya oluşturup orijinali silme, (c) şifreleyip uzantıyı değiştirme, (d) her dosyadan sonra 2 saniye bekleyen yavaş tür. (a)–(c) puanlamayı ölçmek için gizli dosyaları (tuzakları) atlayarak, (d) tuzaklar açıkken çalıştırıldı. Betik: <code>tests/vm/tespit_testi.sh</code>.</p>
 <table>
   <tr><th>Tür</th><th>Çalıştırma</th><th>Durduruldu</th><th>Yakalayan</th><th>Etkilenen dosya (ortanca, aralık)</th><th>Geri yükleme sonrası kayıp</th><th>Gecikme: sistem çağrısı → SIGSTOP (ortanca / en çok)</th></tr>
   <tr><td>(a) yerinde</td><td>10</td><td>10/10</td><td>puan</td><td>5 (5–7)</td><td>0</td><td>24,4 / 49,4 ms</td></tr>
@@ -229,10 +229,24 @@
   <tr><td>(d) yavaş</td><td>10</td><td>10/10</td><td>tuzak</td><td>0</td><td>0</td><td>25,3 / 33,0 ms</td></tr>
 </table>
 <p>Etkilenen dosya: sahte fidye yazılımının durdurulmadan önce değiştirdiği dosya sayısı. Kayıp: geri yükleme sonrası <code>ornek_belgeler.py dogrula</code> ile özgün içeriğe dönmeyen dosya sayısı; 40 çalıştırmanın hepsinde 200/200 dosya sağlam. Gecikme: tetikleyen sistem çağrısının çekirdekte gerçekleştiği andan (eBPF olayındaki <code>bpf_ktime_get_ns</code> zaman damgası) süreç ağacının dondurulmasına kadar geçen süre; olayın halka tamponda beklediği süreyi de içerir. Servisin olayı işlemeye başlamasından dondurmaya kadar geçen kısım ortanca ~24 ms; yani kuyrukta bekleme normalde ~1 ms'dir ve sürenin çoğu süreç ağacının <code>/proc</code>'tan üç tur taranmasıdır. Ölçüm, ağacın tamamı dondurulduktan sonra alınır; kök süreç ilk <code>SIGSTOP</code> ile bundan daha önce durur, yani tablo bir üst sınırdır. Bazı çalıştırmalarda hesaplanandan 1–3 dosya fazla etkilendi: olaylar tampondan farklı sırayla işlendiğinde ya da işleme anlık olarak geride kaldığında eşik bir-iki dosya geç aşılıyor.</p>
+<p>Kod incelemesinden sonra (7 Aralık) iki senaryo eklendi ve düzeltilmiş sürümle 6 senaryo × 10 çalıştırma yapıldı (<code>tests/vm/sonuclar/tespit_inceleme.csv</code>): önerideki dört türün sonuçları değişmedi (ortanca 5 / 7 / 3 / 0, 40/40 durduruldu, 0 kayıp). <b>Yavaş + gizlileri atla</b> (tuzaklara dokunmayan yavaş tür): 10/10 durduruldu, 60 saniyelik uzun pencere 10. dosyada yakaladı, 0 kayıp. <b>Atomik değiştirme</b> (şifreli veriyi geçici dosyaya yazıp orijinalin üzerine taşıma): 10/10 durduruldu, ortanca 5 dosya, 0 kayıp. Sistem çağrısından SIGSTOP'a ortanca 22–31 ms, en çok 166 ms.</p>
 <p>Testler dört tam çalıştırma (4 × 40) olarak yapıldı; tablo son kod sürümüyle yapılan dördüncüsüdür (<code>tests/vm/sonuclar/tespit.csv</code>). Önceki üç çalıştırma (ilki: <code>tespit_ilk_calistirma.csv</code>) da aynı sonucu verdi: 40/40 durduruldu, 0 kayıp, ortancalar 5/7/3/0. Ayrıca README'deki örnek senaryo, paket kaldırılıp teslim zip'inden yeniden kurulduktan hemen sonra adım adım denendi: tespit yine 3. dosyada oldu, ancak servis yeni açıldığı için olay işleme geride kaldı ve süreç donduruluncaya kadar 8 dosya şifrelendi; 9 dosya geri getirildi, 8 şifreli dosya karantinaya alındı, 200/200 dosya sağlam çıktı. Bu gözlem, ölçümlere çekirdek zaman damgasını eklememizin nedenidir.</p>
 <p>Hedefler (öneriden): tüm çalıştırmalarda durdurma; ortanca 10 dosyadan az etkilenme; son yedekte bulunan dosyalardan 0 kayıp; eşiğin aşılmasından SIGSTOP'a 1 saniyeden kısa süre.</p>
 
-<h3>7.4 Yanlış alarm testi</h3>
+<h3>7.4 Kaçış testi (kod incelemesi)</h3>
+<p>Önerideki türlerin dışında kalan, gerçek fidye yazılımlarının kullandığı yöntemler denendi; hepsi tuzakları atlar, yalnızca puanlama ölçülür. Betik: <code>tests/vm/kacis_testi.sh</code>. Ayrıntılar ve kavram kanıtları: <code>docs/INCELEME.md</code>.</p>
+<table>
+  <tr><th>Senaryo</th><th>İlk sürüm (c17bf2c)</th><th>Düzeltilmiş sürüm</th></tr>
+  <tr><td>Atomik değiştirme (geçici dosya + rename)</td><td>yakalanmadı, 200/200 şifrelendi</td><td>durduruldu, 0 kayıp</td></tr>
+  <tr><td>Yavaş tür, gizli dosyaları atlar</td><td>yakalanmadı, 200/200 şifrelendi</td><td>durduruldu (uzun pencere), 0 kayıp</td></tr>
+  <tr><td><code>os.pwrite</code> ile yerinde şifreleme</td><td>yakalanmadı, 150/150 şifrelendi</td><td>durduruldu, 0 kayıp</td></tr>
+  <tr><td><code>os.writev</code> ile yerinde şifreleme</td><td>yakalanmadı, 150/150 şifrelendi</td><td>durduruldu, 0 kayıp</td></tr>
+  <tr><td>Beyaz listedeki <code>zip -m -P</code> (parolalı arşive taşı, orijinali sil)</td><td>yakalanmadı, 150/150 silindi</td><td>durduruldu, 0 kayıp</td></tr>
+  <tr><td>Yardımcı süreç <code>kalkan-ctl karar son izin</code> der (masaüstü oturumunda)</td><td>izin verildi, 200/200 şifrelendi, <code>python3</code> kalıcı beyaz listede</td><td>yönetici parolası istendi, süreç donmuş kaldı; "Sonlandır" ile 200/200 sağlam</td></tr>
+</table>
+<p>pwrite, writev ve zip senaryoları yalnızca üst klasördeki 150 belgeyi hedefler (50 belge alt klasördedir).</p>
+
+<h3>7.5 Yanlış alarm testi</h3>
 <p>Korunan klasörlerde günlük işler yapıldı ve her birinden sonra yeni uyarı oluşup oluşmadığına bakıldı. Betik: <code>tests/vm/yanlis_alarm_testi.sh</code>.</p>
 <table>
   <tr><th>İş</th><th>Yeni uyarı</th></tr>
@@ -244,7 +258,7 @@
   <tr><td>apt upgrade</td><td>0</td></tr>
 </table>
 
-<h3>7.5 Ek yük</h3>
+<h3>7.6 Ek yük</h3>
 <p>Betik: <code>tests/vm/ek_yuk_testi.sh</code>. Her tekrarda önce Kalkan kapalı, sonra açık ölçülür; 7 tekrar yapıldı, ortanca verilmiştir. Tüm tekrarlar: <code>tests/vm/sonuclar/ek_yuk_ozet.txt</code>.</p>
 <table>
   <tr><th>Ölçüm</th><th>Kalkan kapalı</th><th>Kalkan açık</th><th>Fark</th></tr>
@@ -253,11 +267,13 @@
   <tr><td>Servisin boştaki CPU / bellek kullanımı</td><td colspan="3">CPU %0,0 (en çok %0,2); bellek RSS 173–178 MB, bunun ~80 MB'ı BCC'nin yüklediği salt okunur LLVM/clang kitaplık kodu; servise özel bellek ~67 MB</td></tr>
 </table>
 
-<h3>7.6 Değerlendirme</h3>
+<p>Kod incelemesinden sonra ek yük farklı bir makinede (Hyper-V açık Windows; VirtualBox yavaş NEM kipinde, 2 çekirdek, 8 GB RAM) 3 tekrar ölçüldü: 10.000 küçük dosya kapalı 1,08 sn / açık 1,00 sn, fio kapalı 226 / açık 232 MB/s (ortancalar). Tekrarlar arası oynama (fio 144–329 MB/s) farktan büyük olduğu için ölçülebilir bir yavaşlama görülmedi; yeni izleme noktaları (<code>pwrite64</code>, <code>writev</code>) da tanımlayıcı başına 4 olay sınırına tabidir. Bellek RSS ~180 MB (<code>tests/vm/sonuclar/ek_yuk_inceleme_*.txt</code>).</p>
+
+<h3>7.7 Değerlendirme</h3>
 <p>Ek yük ölçümleri sanal makinede gürültülüdür: aynı ölçümün tekrarları arasında Kalkan'ın etkisinden büyük farklar oluşuyor (fio "kapalı" ölçümleri 237–376 MB/s). Bu yüzden 7 tekrarın ortancası verildi. İlk ölçümlerde çekirdek her <code>write</code> çağrısı için servise olay gönderiyordu; 7 tekrarda küçük dosyalarda +%14, fio'da −%25 ölçüldü. Puanlamanın yalnızca ilk yazmalara ihtiyaç duyduğunu görüp tanımlayıcı başına olay sayısını 4 ile sınırladık (6.1); fark +%4 ve −%12'ye indi. fio'daki farkın ne kadarının gerçek olduğu bu gürültüyle kesin söylenemez; hedefin sınırında kabul ediyoruz.</p>
 <table>
   <tr><th>Hedef (öneriden)</th><th>Sonuç</th><th>Durum</th></tr>
-  <tr><td>Tüm saldırı çalıştırmalarında durdurma</td><td>40/40</td><td>sağlandı</td></tr>
+  <tr><td>Tüm saldırı çalıştırmalarında durdurma</td><td>40/40 (inceleme sonrası 6 senaryoyla 60/60; kaçış testi 5/5)</td><td>sağlandı</td></tr>
   <tr><td>Ortanca etkilenen dosya &lt; 10</td><td>(a) 5, (b) 7, (c) 3, (d) 0</td><td>sağlandı</td></tr>
   <tr><td>Son yedekteki dosyalardan 0 kayıp</td><td>40 çalıştırmada 0</td><td>sağlandı</td></tr>
   <tr><td>Eşikten SIGSTOP'a &lt; 1 sn</td><td>ortanca ~25 ms, en çok 49 ms (çekirdekteki sistem çağrısından itibaren)</td><td>sağlandı</td></tr>
@@ -280,23 +296,24 @@
 
 <!-- ===================================================================== -->
 <h2>9. Sonuç ve kısıtlar</h2>
-<p><b>Mevcut durum:</b> Önerideki asgari ürünün tüm maddeleri gerçekleştirildi: eBPF izleyici ve 5 saniyelik pencerede puanlama, tuzak dosyalar, süreç ağacının SIGSTOP ile dondurulması, Türkçe uyarı penceresi, artımlı yedek ve hedefli geri yükleme, systemd servisi ve <code>.deb</code> paketi. Paket Pardus 25.2'ye kurulup test edildi: tespit testinde 40 saldırı çalıştırmasının hepsi durduruldu ve geri yüklemeden sonra hiç dosya kaybolmadı; yanlış alarm testinde 0 uyarı çıktı. Önerideki hedeflerden bellek hedefi (100 MB) BCC'nin derleyici kitaplıkları yüzünden sağlanamadı; ardışık büyük yazmalardaki yavaşlama (−%12, gürültülü) %10 hedefinin sınırında kaldı (7.6). Paket, teslim zip'inden README'deki adımlarla temiz olarak kurulup örnek senaryo adım adım denendi.</p>
+<p><b>Mevcut durum:</b> Önerideki asgari ürünün tüm maddeleri gerçekleştirildi: eBPF izleyici ve 5 saniyelik pencerede puanlama, tuzak dosyalar, süreç ağacının SIGSTOP ile dondurulması, Türkçe uyarı penceresi, artımlı yedek ve hedefli geri yükleme, systemd servisi ve <code>.deb</code> paketi. Paket Pardus 25.2'ye kurulup test edildi: tespit testinde 40 saldırı çalıştırmasının hepsi durduruldu ve geri yüklemeden sonra hiç dosya kaybolmadı; yanlış alarm testinde 0 uyarı çıktı. Önerideki hedeflerden bellek hedefi (100 MB) BCC'nin derleyici kitaplıkları yüzünden sağlanamadı; ardışık büyük yazmalardaki yavaşlama (−%12, gürültülü) %10 hedefinin sınırında kaldı (7.7). Paket, teslim zip'inden README'deki adımlarla temiz olarak kurulup örnek senaryo adım adım denendi. Teslimden önceki kod incelemesinde önerideki türlerin dışındaki saldırı yöntemleriyle 7 açık bulundu (en ciddisi: fidye yazılımının polkit üzerinden kendi kendine "izin" verebilmesi); hepsi düzeltildi ve testler yeniden çalıştırıldı (7.3, 7.4, <code>docs/INCELEME.md</code>).</p>
 <h3>Bilinen kısıtlar</h3>
 <ul>
   <li>Servis BCC kullandığı için LLVM/clang kitaplıklarını belleğe yükler (RSS ~178 MB) ve her açılışta eBPF programını derler (kurulumdan sonra ilk açılışta ~50 sn, sonra 2–20 sn); bu sürede koruma yoktur. libbpf + CO-RE ile önceden derlenmiş bir program bu iki sorunu da giderir.</li>
   <li>Son yedekten sonra oluşturulup şifrelenen dosyalar kurtarılamaz (karantinaya alınır). Yedek aralığı varsayılan 10 dakikadır.</li>
   <li>Durdurulana kadar birkaç dosya şifrelenir; bunlar yedekten geri gelir ama son yedekten sonraki değişiklikleri kaybolur.</li>
-  <li>Kullanıcının kendi belgelerini <code>rm</code> ile kısa sürede toplu silmesi de şüpheli sayılır; uyarıda "İzin ver" ile geçilebilir.</li>
+  <li>Kullanıcının kendi belgelerini <code>rm</code> ile kısa sürede toplu silmesi de şüpheli sayılır; uyarıda "İzin ver" ile (yönetici parolasıyla) geçilebilir.</li>
   <li>Bir tanımlayıcıya yapılan ilk 4 yazmadan sonrakiler izlenmez; ilk 4 yazmada düz veri yazıp sonra şifreli veri yazan bir fidye yazılımı entropi sinyalinden kaçabilir (silme, uzantı değiştirme ve tuzak kuralları yine geçerlidir).</li>
-  <li>eBPF tarafı yalnızca <code>write</code> çağrısını izler; <code>pwrite</code>, <code>writev</code> ya da <code>mmap</code> ile yazan bir fidye yazılımı yalnızca silme, yeniden adlandırma ve tuzaklarla yakalanabilir.</li>
-  <li>Beyaz listedeki bir programın (ör. <code>zip</code>, <code>cp</code>) kötüye kullanılması puanla yakalanmaz; tuzak kuralı beyaz liste için de geçerlidir.</li>
+  <li>eBPF tarafı <code>write</code>, <code>pwrite64</code>, <code>writev</code> ve <code>pwritev</code> çağrılarını izler; <code>mmap</code> ve <code>io_uring</code> ile yazan bir fidye yazılımı yalnızca silme, yeniden adlandırma ve tuzaklarla yakalanabilir.</li>
+  <li>Beyaz listedeki bir programın yazmaları puanlanmaz. İstisna: dosyaları parolayla şifreleyip silebilen <code>zip</code> ve <code>7z</code>'nin silmeleri puanlanır. Diğer beyaz liste programlarının (ör. <code>tar --remove-files</code>, <code>rsync --remove-source-files</code>) kötüye kullanılmasını yalnızca tuzaklar yakalar.</li>
+  <li>Puan süreç grubu (PGID) üzerinden toplanır. Her dosya için <code>setsid</code> ile yeni bir oturumda ayrı bir alt süreç başlatan fidye yazılımında her alt süreç ayrı sayılır ve puan eşiğine ulaşmaz; bu türü yalnızca tuzaklar yakalar.</li>
+  <li>"İzin ver" kararı yönetici parolası ister. Donmuş bir fidye yazılımının yardımcı süreci izin isteyerek kullanıcının karşısına parola penceresi çıkarabilir; kullanıcı parolayı girmedikçe süreç donmuş kalır.</li>
   <li>Root yetkisiyle çalışan fidye yazılımı kapsam dışıdır (servisi kapatıp yedekleri silebilir).</li>
   <li>Yalnızca amd64 ve Pardus 25 üzerinde denendi.</li>
 </ul>
 <h3>Gelecekte yapılabilecekler</h3>
 <ul>
   <li>fanotify izin olaylarıyla (<code>FAN_OPEN_PERM</code>) dosya yazmaya açılmadan hemen önce yedek alma; böylece son yedekten sonraki değişiklikler de kurtarılır.</li>
-  <li><code>pwrite64</code>, <code>writev</code> izleme noktalarının eklenmesi.</li>
   <li>libbpf ve CO-RE ile önceden derlenmiş eBPF programı (çekirdek başlık dosyası bağımlılığını kaldırır).</li>
   <li>Olay raporunu bilgi işlem birimine gönderme, Pardus 23.x uyumluluğu.</li>
 </ul>
@@ -326,6 +343,7 @@
   <li><b>Kod:</b> Kaynak kodun ilk sürümü (eBPF programı, servis, arayüz, test araçları ve test betikleri), grubun önerisindeki mimari, bileşen ayrımı ve başarı ölçütleri doğrultusunda asistan tarafından yazıldı. Kod, her dosya tek bir iş yapacak ve Türkçe açıklamalarla okunabilecek şekilde istendi.</li>
   <li><b>Hata ayıklama ve test:</b> Pardus sanal makinesinde karşılaşılan hataların çözümü ve test betiklerinin çalıştırılması.</li>
   <li><b>Belgeler:</b> README, VM kurulum kılavuzu ve bu raporun taslağı.</li>
+  <li><b>Kod incelemesi (7 Aralık):</b> İlk sürüm asistanla birlikte güvenlik açısından incelendi; önerideki türlerin dışındaki saldırı yöntemleri Pardus VM'de denendi, bulunan 7 açık düzeltildi ve testler yeniden çalıştırıldı (<code>docs/INCELEME.md</code>).</li>
 </ul>
 <p class="todo">[Grup: kendi yaptıklarınızı yazın: ör. hangi tasarım kararlarını siz verdiniz, kodun hangi kısımlarını satır satır incelediniz/değiştirdiniz, VM kurulumu ve testleri, demo.]</p>
 <p>Karşılaştırılan projelerin kodu kullanılmamıştır. Grup üyeleri teslim edilen kodu incelemiş ve sözlü sunumda açıklayabilecek durumdadır.</p>

@@ -11,6 +11,8 @@ extra_protected_dirs = []
 window_seconds = 5.0       # kayan pencere (saniye)
 score_threshold = 100      # bu puana ulaşan süreç dondurulur
 entropy_threshold = 6.0    # bit/bayt; bunun üstü "rastgele görünen veri"
+long_window_seconds = 60.0 # yavaş fidye yazılımı için uzun pencere (saniye)
+long_score_threshold = 200 # uzun pencerede bu puana ulaşan süreç dondurulur
 
 # Yedekleme
 backup_interval_minutes = 10

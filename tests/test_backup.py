@@ -153,3 +153,23 @@ def test_backup_skips_fifo(tmp_path):
     backup.take([docs])
     assert not backup.has_file(os.path.join(docs, "boru"))
     assert backup.has_file(os.path.join(docs, "belge0.txt"))
+
+
+@pytest.mark.skipif(not hasattr(os, "geteuid") or os.geteuid() != 0,
+                    reason="sahiplik testi root ister (servis root çalışır): sudo python3 -m pytest")
+def test_restored_folders_belong_to_the_user(tmp_path):
+    # Fidye yazılımı bir alt klasörü tümden silerse geri yükleme klasörü yeniden
+    # oluşturur. Klasör root'a ait olsaydı kullanıcı oraya artık dosya kaydedemezdi.
+    import shutil
+    docs = tmp_path / "Belgeler"
+    sub = docs / "Raporlar" / "2026"
+    paths = _make_docs(str(sub), 2)
+    for folder in (tmp_path, docs, docs / "Raporlar", sub, *map(type(tmp_path), paths)):
+        os.chown(folder, 1000, 1000)
+    backup = Backup(str(tmp_path / "yedekler"))
+    backup.take([str(docs)])
+    shutil.rmtree(docs / "Raporlar")
+    report = backup.restore(set(paths), set(), time.time() + 1, str(tmp_path / "karantina"))
+    assert sorted(report["geri_yuklenen"]) == sorted(paths)
+    for folder in (docs / "Raporlar", sub):
+        assert (os.stat(folder).st_uid, os.stat(folder).st_gid) == (1000, 1000)

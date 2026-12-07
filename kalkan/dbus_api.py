@@ -13,12 +13,20 @@ D-Bus'ı (system bus) üzerinden konuşur:
         IncidentDecided(olay_json)-> olaya karar verildi (pencere varsa kapansın;
                                      karar ör. kalkan-ctl ile verilmiş olabilir)
 
-POLKIT: Bir süreci öldürmek ya da dosyaları geri yüklemek root yetkisi isteyen
-işlerdir. Bu yöntemler çağrıldığında polkit'e "bu çağıranın
-tr.org.pardus.kalkan.manage işlemine izni var mı?" diye sorarız. Kuralı
-data/tr.org.pardus.kalkan.policy dosyası belirler: bilgisayarın başında oturan
-(aktif oturumdaki) kullanıcı parola girmeden karar verebilir; uzaktan bağlanan
-biri veremez. root her zaman yetkilidir.
+POLKIT: Bu yöntemler çağrıldığında polkit'e "çağıranın bu işleme izni var mı?"
+diye sorarız. Kuralları data/tr.org.pardus.kalkan.policy dosyası belirler. İki
+ayrı işlem vardır, çünkü riskleri farklıdır:
+
+    tr.org.pardus.kalkan.manage -> "Sonlandır ve geri getir", "Şimdi yedek al".
+        Aktif oturumdaki kullanıcı parola girmeden yapabilir. Kötüye kullanılsa
+        bile sonuç güvenlidir: şüpheli süreç ölür, dosyalar yedekten döner.
+    tr.org.pardus.kalkan.allow  -> "İzin ver" (süreci devam ettir, beyaz listeye al).
+        Yönetici parolası ister. Fidye yazılımı da aktif oturumda, kullanıcı
+        haklarıyla çalışır: parola istenmeseydi donmuş fidye yazılımının
+        önceden başlattığı ikinci bir süreç "kalkan-ctl karar son izin" çağırıp
+        onu kendisi çözebilir ve kalıcı olarak beyaz listeye ekleyebilirdi.
+
+Uzaktan (ör. SSH) bağlanan biri ikisini de yapamaz; root her zaman yetkilidir.
 """
 
 import json
@@ -30,7 +38,18 @@ BUS_NAME = "tr.org.pardus.Kalkan"
 OBJECT_PATH = "/tr/org/pardus/Kalkan"
 INTERFACE = "tr.org.pardus.Kalkan1"
 POLKIT_ACTION = "tr.org.pardus.kalkan.manage"
-NEEDS_AUTH = {"Decide", "TakeSnapshot"}
+POLKIT_ALLOW_ACTION = "tr.org.pardus.kalkan.allow"
+POLKIT_ALLOW_USER_INTERACTION = 1  # CheckAuthorization bayrağı: parola penceresi açılabilir
+AUTH_TIMEOUT_MS = 120000           # kullanıcının parolayı yazması için süre
+
+
+def required_action(method, args):
+    """Yöntemin gerektirdiği polkit işlemi (gerekmiyorsa None)."""
+    if method == "Decide":
+        return POLKIT_ACTION if len(args) == 2 and args[1] == "sonlandir" else POLKIT_ALLOW_ACTION
+    if method == "TakeSnapshot":
+        return POLKIT_ACTION
+    return None
 
 INTROSPECTION = f"""
 <node>
@@ -67,16 +86,23 @@ class DBusService:
         raise SystemExit("D-Bus adı alınamadı (servis zaten çalışıyor olabilir)")
 
     def _on_call(self, _conn, sender, _path, _iface, method, parameters, invocation):
-        if method in NEEDS_AUTH and not self._authorized(sender):
+        # Yöntemi (ve polkit denetimini) ayrı bir iş parçacığında çalıştır: uzun süren
+        # bir yedekleme (TakeSnapshot) ya da kullanıcının parola yazmasını bekleyen
+        # polkit sorusu ana döngüyü kilitleyip diğer çağrıları bekletmesin.
+        threading.Thread(target=self._run, args=(sender, method, parameters.unpack(), invocation),
+                         daemon=True).start()
+
+    def _run(self, sender, method, args, invocation):
+        action = required_action(method, args)
+        try:
+            allowed = action is None or self._authorized(sender, action)
+        except GLib.Error as error:
+            allowed = False
+            print(f"polkit sorgusu başarısız: {error.message}", flush=True)
+        if not allowed:
             invocation.return_dbus_error("tr.org.pardus.Kalkan.Error.NotAuthorized",
                                          "Bu işlem için yetkiniz yok (polkit)")
             return
-        # Yöntemi ayrı bir iş parçacığında çalıştır: uzun süren bir yedekleme
-        # (TakeSnapshot) ana döngüyü kilitleyip diğer çağrıları bekletmesin.
-        threading.Thread(target=self._run, args=(method, parameters.unpack(), invocation),
-                         daemon=True).start()
-
-    def _run(self, method, args, invocation):
         try:
             result = self.handlers[method](*args)
         except Exception as error:  # hata servisi çökertmesin, çağırana dönsün
@@ -84,14 +110,15 @@ class DBusService:
             return
         invocation.return_value(GLib.Variant("(s)", (json.dumps(result, ensure_ascii=False),)))
 
-    def _authorized(self, sender):
-        """polkit'e sorar: çağıran bu işlemi yapabilir mi?"""
+    def _authorized(self, sender, action):
+        """polkit'e sorar: çağıran bu işlemi yapabilir mi? Gerekirse parola sorulur."""
         subject = ("system-bus-name", {"name": GLib.Variant("s", sender)})
         reply = self.connection.call_sync(
             "org.freedesktop.PolicyKit1", "/org/freedesktop/PolicyKit1/Authority",
             "org.freedesktop.PolicyKit1.Authority", "CheckAuthorization",
-            GLib.Variant("((sa{sv})sa{ss}us)", (subject, POLKIT_ACTION, {}, 0, "")),
-            GLib.VariantType("((bba{ss}))"), Gio.DBusCallFlags.NONE, 5000, None)
+            GLib.Variant("((sa{sv})sa{ss}us)",
+                         (subject, action, {}, POLKIT_ALLOW_USER_INTERACTION, "")),
+            GLib.VariantType("((bba{ss}))"), Gio.DBusCallFlags.NONE, AUTH_TIMEOUT_MS, None)
         is_authorized, _is_challenge, _details = reply.unpack()[0]
         return is_authorized
 
@@ -113,7 +140,8 @@ def call(method, *args):
     """İstemci tarafı (arayüz ve kalkan-ctl): servisteki bir yöntemi çağırır."""
     bus = Gio.bus_get_sync(Gio.BusType.SYSTEM, None)
     signature = "(" + "s" * len(args) + ")"
-    timeout_ms = 600000 if method == "TakeSnapshot" else 60000  # büyük yedek uzun sürebilir
+    # Büyük yedek uzun sürebilir; "izin" kararında kullanıcı parola yazar.
+    timeout_ms = 600000 if method == "TakeSnapshot" else 180000 if method == "Decide" else 60000
     reply = bus.call_sync(BUS_NAME, OBJECT_PATH, INTERFACE, method,
                           GLib.Variant(signature, args) if args else None,
                           GLib.VariantType("(s)"), Gio.DBusCallFlags.NONE, timeout_ms, None)

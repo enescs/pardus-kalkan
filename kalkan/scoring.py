@@ -27,8 +27,16 @@ POINTS = {
 #   (a) yerinde şifreleme:    20            puan/dosya -> 5. dosya
 #   (b) kopya oluştur + sil:  15            puan/dosya -> 7. dosya
 #   (c) şifrele + uzantı:     20 + 20 = 40  puan/dosya -> 3. dosya
-#   (d) yavaş (2 sn'de bir):  5 sn'de en çok 3 dosya = 60 -> eşiğe ulaşmaz,
-#                             onu tuzak dosyalar yakalar.
+#   (d) yavaş (2 sn'de bir):  5 sn'de en çok 3 dosya = 60 -> 5 sn'lik eşiğe ulaşmaz.
+#                             Onu iki şey yakalar: tuzak dosyalar ve ikinci, UZUN
+#                             pencere (60 sn, eşik 200 -> 10. dosya, ~20 sn).
+#                             Tuzaklara dokunmayan (gizli dosyaları atlayan) yavaş
+#                             tür yalnızca uzun pencereye takılır.
+#   (e) atomik değiştirme:    şifreli veriyi YENİ bir geçici dosyaya yazıp
+#                             orijinalin üzerine taşır (rename). Ne mevcut dosyaya
+#                             yazma ne silme ne uzantı değişimi görünür; bu yüzden
+#                             "rastgele veri yazılmış yeni dosya mevcut bir dosyanın
+#                             üzerine taşındı" da overwrite_random sayılır -> 5. dosya.
 
 MIN_SAMPLE = 64  # bundan kısa örneklerde entropi güvenilir değil, bakılmaz
 
@@ -55,21 +63,38 @@ def extension(path):
     return os.path.splitext(path)[1].lower()
 
 
-def signals_for(event, is_existing, entropy_threshold):
+RANDOM_NEW_LIMIT = 10000  # random_new kümesi sınırsız büyümesin
+
+
+def signals_for(event, is_existing, entropy_threshold, random_new=None):
     """Bir olaydan çıkan sinyalleri (sinyal_adı, dosya_yolu) listesi olarak döndürür.
 
     is_existing(path): dosya son yedekte var mı? (yani kullanıcının mevcut dosyası mı)
+    random_new: bu süreç ağacının rastgele görünen veri yazdığı YENİ dosyalar (küme).
+        Verilirse güncellenir; sonradan bu dosyalardan biri mevcut bir dosyanın
+        üzerine taşınırsa (atomik değiştirme) o mevcut dosya şifrelenmiş sayılır.
     """
     found = []
     if event.kind == events.WRITE:
-        if is_existing(event.path) and looks_random(event.data, entropy_threshold):
-            found.append(("overwrite_random", event.path))
+        if looks_random(event.data, entropy_threshold):
+            if is_existing(event.path):
+                found.append(("overwrite_random", event.path))
+            elif random_new is not None:
+                if len(random_new) >= RANDOM_NEW_LIMIT:
+                    random_new.clear()
+                random_new.add(event.path)
     elif event.kind == events.UNLINK:
         if is_existing(event.path):
             found.append(("delete", event.path))
     elif event.kind == events.RENAME:
         if is_existing(event.path) and extension(event.path) != extension(event.new_path):
             found.append(("ext_change", event.path))
+        if random_new is not None and event.path in random_new:
+            random_new.discard(event.path)
+            if is_existing(event.new_path):
+                # geçici.tmp (rastgele veri) -> rapor.odt : rapor.odt'nin içeriği
+                # şifreli veriyle değiştirildi.
+                found.append(("overwrite_random", event.new_path))
     return found
 
 

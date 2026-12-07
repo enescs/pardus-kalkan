@@ -2,25 +2,41 @@
 <!DOCTYPE policyconfig PUBLIC "-//freedesktop//DTD PolicyKit Policy Configuration 1.0//EN"
  "http://www.freedesktop.org/standards/PolicyKit/1/policyconfig.dtd">
 <!--
-  polkit kuralı: Kalkan'da süreç sonlandırma, geri yükleme, izin verme ve
-  yedek alma işlemlerini kim yapabilir?
+  polkit kuralları: Kalkan'da kim ne yapabilir?
 
-  allow_active   = bilgisayarın başında oturan, aktif oturumdaki kullanıcı -> evet
-  allow_inactive = arka plandaki (ör. kilitli/değiştirilmiş) oturum -> hayır
-  allow_any      = diğer herkes (ör. SSH ile bağlanan) -> hayır
+  allow_active   = bilgisayarın başında oturan, aktif oturumdaki kullanıcı
+  allow_inactive = arka plandaki (ör. kilitli/değiştirilmiş) oturum
+  allow_any      = diğer herkes (ör. SSH ile bağlanan)
   root her zaman yetkilidir (sudo kalkan-ctl ...).
+
+  "manage": şüpheli süreci sonlandırıp dosyaları geri getirmek ve yedek almak.
+            Parola istenmez; kötüye kullanılsa bile sonuç güvenli taraftadır.
+  "allow":  donmuş süreci devam ettirip programı beyaz listeye almak. Yönetici
+            parolası ister (auth_admin_keep: 5 dk hatırlanır). Fidye yazılımı da
+            aktif oturumda çalışır; parola istenmeseydi kendi kendine izin verebilirdi.
 -->
 <policyconfig>
   <vendor>Pardus Kalkan</vendor>
   <action id="tr.org.pardus.kalkan.manage">
-    <description>Manage Pardus Kalkan incidents and backups</description>
-    <description xml:lang="tr">Pardus Kalkan olaylarını ve yedeklerini yönet</description>
+    <description>Stop suspicious programs and restore files with Pardus Kalkan</description>
+    <description xml:lang="tr">Pardus Kalkan ile şüpheli programı sonlandır ve dosyaları geri getir</description>
     <message>Authentication is required to manage Pardus Kalkan</message>
     <message xml:lang="tr">Pardus Kalkan'ı yönetmek için kimlik doğrulaması gerekiyor</message>
     <defaults>
       <allow_any>no</allow_any>
       <allow_inactive>no</allow_inactive>
       <allow_active>yes</allow_active>
+    </defaults>
+  </action>
+  <action id="tr.org.pardus.kalkan.allow">
+    <description>Allow a program stopped by Pardus Kalkan</description>
+    <description xml:lang="tr">Pardus Kalkan'ın durdurduğu programa izin ver</description>
+    <message>Authentication is required to let a suspicious program continue</message>
+    <message xml:lang="tr">Şüpheli programın devam etmesine izin vermek için yönetici parolası gerekiyor</message>
+    <defaults>
+      <allow_any>no</allow_any>
+      <allow_inactive>no</allow_inactive>
+      <allow_active>auth_admin_keep</allow_active>
     </defaults>
   </action>
 </policyconfig>

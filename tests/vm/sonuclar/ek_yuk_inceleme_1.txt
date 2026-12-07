@@ -1,0 +1,11 @@
+Kalkan kapali: 10.000 dosya = 1.28 sn
+Kalkan kapali: fio yazma = 226376 KB/s
+Kalkan acik: 10.000 dosya = 0.97 sn
+Kalkan acik: fio yazma = 231575 KB/s
+Boşta ölçüm (30 sn), servis pid=12653
+  CPU %0,00  bellek 179,3 MB
+  CPU %0,00  bellek 179,3 MB
+  CPU %0,00  bellek 179,3 MB
+  CPU %0,00  bellek 179,3 MB
+  CPU %0,00  bellek 179,3 MB
+  CPU %0,00  bellek 179,3 MB

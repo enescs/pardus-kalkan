@@ -95,12 +95,80 @@ def test_decoy_freezes_immediately_even_if_slow(setup, responder):
     assert alerts[0]["neden"].startswith("Tuzak")
 
 
-def test_slow_attack_stays_under_threshold(setup, responder, clock):
-    engine, paths, _o, _a, _d = setup
-    for path in paths[:10]:              # (d) türü: 2 saniyede bir dosya
+def test_slow_attack_is_caught_by_long_window(setup, responder, clock):
+    # (d) türü tuzaklara dokunmazsa (gizli dosyaları atlarsa) 5 sn'lik pencereye
+    # hiç takılmaz; 60 sn'lik uzun pencere (eşik 200) onu 10. dosyada durdurur.
+    engine, paths, _o, alerts, _d = setup
+    for i, path in enumerate(paths[:9]):  # 2 saniyede bir dosya
         encrypt_in_place(engine, path)
         clock.now += 2
-    assert responder.frozen == []        # bunu puan değil tuzak yakalamalı
+        assert responder.frozen == [], f"{i + 1}. dosyada erken alarm"
+    encrypt_in_place(engine, paths[9])
+    assert responder.frozen == [PID]
+    assert alerts[0]["neden"].startswith("Yavaş saldırı")
+
+
+def test_very_slow_activity_stays_under_long_threshold(setup, responder, clock):
+    engine, paths, _o, _a, _d = setup
+    for path in paths[:10]:              # dakikada 3 dosya: 60 sn'de en çok 60 puan
+        encrypt_in_place(engine, path)
+        clock.now += 20
+    assert responder.frozen == []
+
+
+def replace_atomically(engine, path):
+    """(e) türü: şifreli veriyi geçici dosyaya yaz, orijinalin üzerine taşı."""
+    data = os.urandom(os.path.getsize(path))
+    temp = path + ".tmp~"
+    with open(temp, "wb") as f:
+        f.write(data)
+    engine.handle(Event(kind=events.OPEN, pid=PID, comm="fatura", path=temp))
+    engine.handle(Event(kind=events.WRITE, pid=PID, comm="fatura", path=temp, data=data[:256]))
+    os.replace(temp, path)
+    engine.handle(Event(kind=events.RENAME, pid=PID, comm="fatura", path=temp, new_path=path))
+
+
+def test_atomic_replace_is_frozen_and_restored(setup, responder):
+    engine, paths, originals, alerts, docs = setup
+    for i, path in enumerate(paths[:4]):
+        replace_atomically(engine, path)
+        assert responder.frozen == [], f"{i + 1}. dosyada erken alarm"
+    replace_atomically(engine, paths[4])
+    assert responder.frozen == [PID]
+    result = engine.decide(alerts[0]["id"], "sonlandir")
+    assert len(result["geri_yukleme"]["geri_yuklenen"]) == 5
+    for path in paths:
+        assert open(path, "rb").read() == originals[path]
+    assert not [n for n in os.listdir(docs) if n.endswith(".tmp~")]
+
+
+def test_atomic_save_of_new_plain_file_is_not_scored(setup, responder):
+    # Editörlerin "geçici dosyaya yaz + yerine taşı" kaydı düz metinle puan almaz.
+    engine, paths, _o, _a, _d = setup
+    for path in paths:
+        engine.handle(Event(kind=events.WRITE, pid=PID, comm="mousepad", path=path + ".tmp",
+                            data=b"duz metin, toplanti notlari " * 10))
+        engine.handle(Event(kind=events.RENAME, pid=PID, comm="mousepad", path=path + ".tmp",
+                            new_path=path))
+    assert responder.frozen == []
+
+
+def test_whitelisted_zip_deleting_files_is_frozen(setup, responder):
+    # zip -m -P: dosyaları parolalı arşive taşıyıp orijinalleri siler.
+    engine, paths, _o, alerts, _d = setup
+    responder.exe_of = lambda pid: "/usr/bin/zip"
+    for path in paths[:7]:
+        engine.handle(Event(kind=events.UNLINK, pid=PID, comm="zip", path=path))
+    assert responder.frozen == [PID]
+
+
+def test_whitelisted_program_writes_are_not_scored(setup, responder):
+    engine, paths, _o, _a, _d = setup
+    responder.exe_of = lambda pid: "/usr/bin/tar"
+    for path in paths:
+        engine.handle(Event(kind=events.WRITE, pid=PID, comm="tar", path=path, data=os.urandom(256)))
+        engine.handle(Event(kind=events.UNLINK, pid=PID, comm="tar", path=path))
+    assert responder.frozen == []
 
 
 def test_new_files_never_raise_alarm(setup, responder):
@@ -113,14 +181,37 @@ def test_new_files_never_raise_alarm(setup, responder):
 
 def test_allow_resumes_and_whitelists(setup, responder):
     engine, paths, _o, alerts, _d = setup
+    responder.exe_of = lambda pid: "/usr/bin/yedekleyici"
     for path in paths[:5]:
         encrypt_in_place(engine, path)
-    engine.decide(alerts[0]["id"], "izin")
+    result = engine.decide(alerts[0]["id"], "izin")
     assert responder.resumed == [PID]
-    assert responder.exe_of(PID) in engine.config.whitelist
+    assert result["izin_kapsami"] == "beyaz_liste"
+    assert "/usr/bin/yedekleyici" in engine.config.whitelist
     for path in paths[5:15]:             # artık beyaz listede: alarm yok
         encrypt_in_place(engine, path)
     assert responder.frozen == [PID]
+
+
+@pytest.mark.parametrize("exe", ["/usr/bin/python3.13", "/usr/bin/bash", "/usr/bin/rm",
+                                 "/home/kalkan/indirilenler/fatura", "/tmp/x"])
+def test_allow_does_not_whitelist_interpreters_or_user_files(setup, responder, exe):
+    # python3'e kalıcı izin vermek her Python fidye yazılımına izin vermek olurdu.
+    engine, paths, _o, alerts, _d = setup
+    responder.exe_of = lambda pid: exe
+    for path in paths[:5]:
+        encrypt_in_place(engine, path)
+    result = engine.decide(alerts[0]["id"], "izin")
+    assert result["izin_kapsami"] == "yalnizca_bu_surec"
+    assert exe not in engine.config.whitelist
+    for path in paths[5:15]:             # izin verilen ağaç devam edebilir
+        encrypt_in_place(engine, path)
+    assert responder.frozen == [PID]
+    # Aynı programın başka bir süreci yine dondurulur.
+    for path in paths[15:20]:
+        engine.handle(Event(kind=events.WRITE, pid=PID + 1, comm="fatura", path=path,
+                            data=os.urandom(256)))
+    assert responder.frozen == [PID, PID + 1]
 
 
 def test_events_outside_protected_dirs_are_ignored(setup, responder, tmp_path):
