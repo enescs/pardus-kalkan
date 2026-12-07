@@ -104,8 +104,8 @@ ls -a ~/Belgeler/kalkan-test | head
 python3 /usr/share/pardus-kalkan/tools/sahte_fidye.py ~/Belgeler/kalkan-test --mod yavas
 ```
 
-**Anlatım:** "Bu tür her dosyadan sonra 2 saniye bekliyor, puan eşiğine hiç
-ulaşmıyor. Ama klasörde gizli tuzak dosyalar var; ls -a ile görünüyorlar. Hiçbir
+**Anlatım:** "Bu tür her dosyadan sonra 2 saniye bekliyor, 5 saniyelik pencerede
+puan eşiğine ulaşmıyor (60 saniyelik uzun pencere onu ancak 10. dosyada yakalardı). Ama klasörde gizli tuzak dosyalar var; ls -a ile görünüyorlar. Hiçbir
 meşru programın bunlara yazması için neden yok. Fidye yazılımı ilk dosyada
 tuzağa dokundu ve hemen donduruldu." Pencerede neden olarak "Tuzak dosyaya
 dokunuldu" yazdığını gösterin. **Sonlandır**'a basın.
@@ -136,6 +136,10 @@ JSON raporu bilgi işlem birimine iletilebilir."
   kaybolmadı; ortanca etkilenen dosya 5 / 7 / 3 / 0. Günlük işlerde (zip, tar,
   LibreOffice, kopyalama, git clone, apt upgrade) hiç yanlış alarm çıkmadı. Ek yük:
   küçük dosyalarda %4, büyük ardışık yazmada ~%12 yavaşlama; boşta CPU %0.
+- Kod incelemesi: önerideki türlerin dışındaki yöntemlerle (atomik değiştirme,
+  tuzakları atlayan yavaş tür, pwrite/writev, parolalı zip, fidye yazılımının
+  kendine "izin" vermesi) 7 açık bulundu ve düzeltildi; sonrasında 60/60 durdurma,
+  kaçış testi 5/5, hepsinde 0 kayıp. "İzin ver" artık yönetici parolası istiyor.
 - Bilinen kısıtlar: son yedekten sonraki değişiklikler kurtarılamaz, root yetkili
   fidye yazılımı kapsam dışı, bellek kullanımı ~178 MB (hedef 100 MB'tı).
 - Kim neyi geliştirdi.
